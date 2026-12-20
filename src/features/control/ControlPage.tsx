@@ -65,8 +65,15 @@ export const ControlPage: React.FC = () => {
     | { type: 'resetMatch' }
     | { type: 'finalizeMatch' }
     | { type: 'changePeriod'; newPeriod: number }
+    | { type: 'changeWinner'; setId: string; winner: 'local' | 'visitante' | 'empate' }
     | null
   >(null);
+  // Cerrar un set va directo al marcador y al aire: un toque equivocado no tiene que alcanzar.
+  // Primer toque "arma" el botón, el segundo (dentro de 3 s) confirma. Sin modal, para no frenar
+  // a la mesa en pleno partido.
+  const [setArmado, setSetArmado] = useState<'local' | 'visitante' | 'empate' | null>(null);
+  const setArmadoTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(setArmadoTimer.current), []);
   const [timeEditModal, setTimeEditModal] = useState<{ kind: 'match' | 'set'; value: string } | null>(null);
 
   const { state: timersState, controllerActions } = useDriftFreeTimers({
@@ -327,6 +334,16 @@ export const ControlPage: React.FC = () => {
     }
   };
   const finishSet = debounce(finishSetInternal, 'finishSet');
+  const tocarGanadorSet = (setId: string, winner: 'local' | 'visitante' | 'empate') => {
+    clearTimeout(setArmadoTimer.current);
+    if (setArmado === winner) {
+      setSetArmado(null);
+      void finishSet(setId, winner);
+      return;
+    }
+    setSetArmado(winner);
+    setArmadoTimer.current = setTimeout(() => setSetArmado(null), 3000);
+  };
 
   const deleteSetInternal = async (setId: string) => { setIsSaving(true); try { await deleteSetApi(setId); addToast({ type: 'success', message: 'Set eliminado' }); await loadSets(); } catch { addToast({ type: 'error', message: 'Error al eliminar set' }); } finally { setIsSaving(false); } };
   const deleteSet = (setId: string) => setConfirmAction({ type: 'deleteSet', setId });
@@ -505,6 +522,9 @@ export const ControlPage: React.FC = () => {
       case 'finalizeMatch':
         await finalizeMatchInternal();
         break;
+      case 'changeWinner':
+        await changeSetWinner(action.setId, action.winner);
+        break;
       case 'changePeriod':
         controllerActions?.changePeriod(action.newPeriod);
         addToast({ type: 'info', message: `Cambiado a ${action.newPeriod}º Tiempo` });
@@ -518,7 +538,8 @@ export const ControlPage: React.FC = () => {
     deleteSet: { title: 'Eliminar set', message: '¿Eliminar este set? Esta acción no se puede deshacer.', confirmLabel: 'Eliminar', variant: 'danger' },
     reopenSet: { title: 'Reabrir set', message: '¿Reabrir este set?', confirmLabel: 'Reabrir', variant: 'primary' },
     resetMatch: { title: 'Reiniciar partido', message: '⚠️ PELIGRO: se van a borrar todos los sets y el marcador de este partido. ¿Reiniciar partido?', confirmLabel: 'Reiniciar', variant: 'danger' },
-    finalizeMatch: { title: 'Finalizar partido', message: '¿Finalizar el partido y subir resultados permanentes?', confirmLabel: 'Finalizar', variant: 'primary' },
+    finalizeMatch: { title: 'Finalizar partido', message: '¿Finalizar el partido? El resultado queda guardado como el final y se ve en todas las apps.', confirmLabel: 'Finalizar', variant: 'primary' },
+    changeWinner: { title: 'Cambiar ganador del set', message: '¿Cambiar el ganador de este set? El marcador del partido se recalcula.', confirmLabel: 'Cambiar', variant: 'primary' },
     changePeriod: { title: 'Cambiar de tiempo', message: `¿Cambiar de tiempo? Esto reiniciará el reloj del partido.`, confirmLabel: 'Cambiar', variant: 'primary' },
   };
 
@@ -631,8 +652,8 @@ export const ControlPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex gap-1">
-                        <button onClick={() => changeSetWinner(s._id, 'local')} className={`flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'local' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-500 border-slate-200 hover:border-red-300'}`}>{matchData.equipoLocal?.nombre}</button>
-                        <button onClick={() => changeSetWinner(s._id, 'visitante')} className={`flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'visitante' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:border-blue-300'}`}>{matchData.equipoVisitante?.nombre}</button>
+                        <button onClick={() => s.ganadorSet !== 'local' && setConfirmAction({ type: 'changeWinner', setId: s._id, winner: 'local' })} className={`flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'local' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-500 border-slate-200 hover:border-red-300'}`}>{matchData.equipoLocal?.nombre}</button>
+                        <button onClick={() => s.ganadorSet !== 'visitante' && setConfirmAction({ type: 'changeWinner', setId: s._id, winner: 'visitante' })} className={`flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'visitante' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:border-blue-300'}`}>{matchData.equipoVisitante?.nombre}</button>
                       </div>
                     </div>
                   ))}
@@ -666,9 +687,9 @@ export const ControlPage: React.FC = () => {
                     </button>
                   ) : (
                     <div className={`grid ${matchData.modalidad === 'Cloth' ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
-                      <button onClick={() => finishSet(currentSet._id, 'local')} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-red-600 text-white rounded-lg font-bold py-3 hover:bg-red-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoLocal?.nombre}</span><span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span></button>
-                      <button onClick={() => finishSet(currentSet._id, 'visitante')} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-blue-600 text-white rounded-lg font-bold py-3 hover:bg-blue-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoVisitante?.nombre}</span><span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span></button>
-                      {matchData.modalidad === 'Cloth' && <button onClick={() => finishSet(currentSet._id, 'empate')} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-slate-600 text-white rounded-lg font-bold py-3 hover:bg-slate-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}><span>Empate</span><span className="text-2xs font-normal opacity-75">+1 c/u</span></button>}
+                      <button onClick={() => tocarGanadorSet(currentSet._id, 'local')} aria-pressed={setArmado === 'local'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-red-600 text-white rounded-lg font-bold py-3 hover:bg-red-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'local' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoLocal?.nombre}</span>{setArmado === 'local' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span>}</button>
+                      <button onClick={() => tocarGanadorSet(currentSet._id, 'visitante')} aria-pressed={setArmado === 'visitante'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-blue-600 text-white rounded-lg font-bold py-3 hover:bg-blue-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'visitante' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoVisitante?.nombre}</span>{setArmado === 'visitante' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span>}</button>
+                      {matchData.modalidad === 'Cloth' && <button onClick={() => tocarGanadorSet(currentSet._id, 'empate')} aria-pressed={setArmado === 'empate'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-slate-600 text-white rounded-lg font-bold py-3 hover:bg-slate-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'empate' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span>Empate</span>{setArmado === 'empate' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">+1 c/u</span>}</button>}
                     </div>
                   )
                 ) : (
