@@ -48,6 +48,8 @@ export const ControlPage: React.FC = () => {
   const [localScore, setLocalScore] = useState(0);
   const [visitorScore, setVisitorScore] = useState(0);
   const [isConnected, setIsConnected] = useState(socket.connected);
+  const [sinConexionVisible, setSinConexionVisible] = useState(false);
+  const avisoSinConexionRef = useRef<ReturnType<typeof setTimeout>>();
   const [matchData, setMatchData] = useState<any>(null);
   const [sets, setSets] = useState<SetPartido[]>([]);
   const [showHistory, setShowHistory] = useState(false);
@@ -190,6 +192,22 @@ export const ControlPage: React.FC = () => {
     initialize();
   }, [matchId, loadMatchData, loadSets]);
 
+  // Banner de "sin conexión": con el socket caído, lo que se toca en la mesa no llega al servidor
+  // ni a la transmisión, y antes el único aviso era un punto de 8px. Espera unos segundos antes de
+  // mostrarse para no titilar en microcortes ni mientras conecta al abrir la pantalla.
+  useEffect(() => {
+    if (isConnected) {
+      clearTimeout(avisoSinConexionRef.current);
+      if (sinConexionVisible) {
+        setSinConexionVisible(false);
+        addToast({ type: 'success', message: 'Conexión recuperada: reloj sincronizado.' });
+      }
+      return;
+    }
+    avisoSinConexionRef.current = setTimeout(() => setSinConexionVisible(true), 2000);
+    return () => clearTimeout(avisoSinConexionRef.current);
+  }, [isConnected, sinConexionVisible, addToast]);
+
   useEffect(() => {
     if (!matchId) return;
     const onConnect = () => {
@@ -209,6 +227,7 @@ export const ControlPage: React.FC = () => {
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      clearTimeout(avisoSinConexionRef.current);
     };
   }, [matchId]);
 
@@ -535,10 +554,34 @@ export const ControlPage: React.FC = () => {
               <span className="hidden sm:inline">Guardando...</span>
             </div>
           )}
-          <div className={`w-2 h-2 rounded-full shrink-0 ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} title={isConnected ? 'Conectado' : 'Desconectado'} />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500 animate-pulse'}`} />
+            <span className={`text-xs font-semibold ${isConnected ? 'text-green-700' : 'text-red-700'}`}>
+              {isConnected ? 'En línea' : 'Sin conexión'}
+            </span>
+          </div>
         </div>
       </header>
+      {sinConexionVisible && (
+        <div role="alert" className="bg-red-600 text-white px-3 py-3 sm:px-4 flex items-start gap-3 shrink-0">
+          <svg aria-hidden="true" className="w-6 h-6 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>
+          <div className="min-w-0">
+            <p className="font-black text-base leading-tight">Sin conexión: la mesa está en pausa</p>
+            <p className="text-sm text-red-50 mt-0.5">
+              Lo que toques no llega: el reloj y el marcador de la transmisión no se actualizan.
+              Estamos reconectando solos; no recargues la página.
+            </p>
+          </div>
+        </div>
+      )}
       <main className="flex-1 p-2 overflow-y-auto overflow-x-hidden bg-slate-100">
+        {/* Con el socket caído se deshabilitan todos los controles (el fieldset deshabilita los
+            botones e inputs de adentro): un toque que no llega es peor que uno que no se puede hacer. */}
+        <fieldset
+          disabled={!isConnected}
+          aria-label="Controles de la mesa"
+          className={`m-0 min-w-0 border-0 p-0 transition-opacity ${isConnected ? '' : 'opacity-50'}`}
+        >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2 max-w-7xl mx-auto pb-20">
           {/* En mobile esta columna va PRIMERO (order-1): es donde se anota el resultado del set y se piden
               timeouts, las acciones que más se usan durante el partido. En desktop vuelve a la derecha. */}
@@ -782,6 +825,7 @@ export const ControlPage: React.FC = () => {
             </details>
           </div>
         </div>
+        </fieldset>
       </main>
 
       <ConfirmModal
