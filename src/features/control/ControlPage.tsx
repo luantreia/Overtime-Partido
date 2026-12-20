@@ -102,22 +102,19 @@ export const ControlPage: React.FC = () => {
       setVisitorScore(data.marcadorVisitante || 0);
       setVideoUrlInput(data.videoUrl || '');
 
-      // Ranked Match Sync Logic
+      // Ranked Match Sync Logic: el reloj ranked se deriva de la hora real de inicio,
+      // que el servidor no conoce, así que lo restaura la mesa.
+      // Los partidos normales NO se restauran desde acá: el servidor es la fuente de verdad
+      // (timer:request_sync lo rehidrata desde la base si no lo tiene en memoria). Mandar un
+      // SET_MATCH_TIME calculado con datos guardados pisaba el reloj en vivo con cada recarga.
       const isRanked = !!data.isRanked;
       const meta = data.rankedMeta || {};
       const matchDuration = meta.matchDuration || data.timerMatchValue || 1200; // default 20m
-      
+
       if (isRanked && meta.startTime) {
         const startTs = new Date(meta.startTime).getTime();
         const elapsedSinceStart = Math.floor((Date.now() - startTs) / 1000);
         const restored = Math.max(0, matchDuration - elapsedSinceStart);
-        controllerActions?.setMatchTimeManual(restored);
-      } else if (data.timerMatchValue !== undefined) {
-        let restored = data.timerMatchValue;
-        if (data.timerMatchRunning && data.timerMatchLastUpdate) {
-          const elapsed = Math.floor((Date.now() - new Date(data.timerMatchLastUpdate).getTime()) / 1000);
-          restored = Math.max(0, restored - elapsed);
-        }
         controllerActions?.setMatchTimeManual(restored);
       }
       
@@ -166,19 +163,8 @@ export const ControlPage: React.FC = () => {
             controllerActions?.setSetTimeManual(setLimit - currentSetElapsed);
             if (currentMatchData.timerMatchRunning) controllerActions?.startSetIfNeeded();
           }
-        } else {
-          // Standard restoration logic
-          const current = data.find(s => s.estadoSet === 'en_juego');
-          if (current) {
-            let restoredSet = current.timerSetValue || 0;
-            if (current.timerSetRunning && current.timerSetLastUpdate) {
-              const elapsed = Math.floor((Date.now() - new Date(current.timerSetLastUpdate).getTime()) / 1000);
-              restoredSet = Math.max(0, restoredSet - elapsed);
-            }
-            controllerActions?.setSetTimeManual(restoredSet);
-            if (current.timerSetRunning) controllerActions?.startSetIfNeeded();
-          }
         }
+        // Partidos normales: el reloj del set también lo restaura el servidor (ver loadMatchData).
       }
     } catch (err) {
       console.error(err);
@@ -206,7 +192,13 @@ export const ControlPage: React.FC = () => {
 
   useEffect(() => {
     if (!matchId) return;
-    const onConnect = () => { setIsConnected(true); socket.emit('join_match', matchId); };
+    const onConnect = () => {
+      setIsConnected(true);
+      socket.emit('join_match', matchId);
+      // Al reconectar, traer el estado real del reloj: lo que pasó mientras estábamos
+      // desconectados no llegó por timer:update.
+      socket.emit('timer:request_sync', matchId);
+    };
     const onDisconnect = () => setIsConnected(false);
     
     socket.on('connect', onConnect);
