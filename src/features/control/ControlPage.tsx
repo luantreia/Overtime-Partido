@@ -677,6 +677,14 @@ export const ControlPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Sin conexión, el marcador en pantalla es el último confirmado por el servidor, no el real:
+                  se lo marca como desactualizado para que nadie lo lea como vigente. */}
+              {!isConnected && (
+                <p role="status" className="text-center text-xs font-semibold text-red-700 -mt-1 mb-1">
+                  Marcador sin confirmar: se muestra el último valor guardado
+                </p>
+              )}
+
               {/* Acción principal: arrancar set, elegir ganador, o iniciar el próximo */}
               <div className="flex-1 flex flex-col justify-end">
                 {currentSet ? (
