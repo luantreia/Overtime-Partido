@@ -1,4 +1,13 @@
-import type { PartidoEstado } from '../../../types/modelos.generado';
+import type {
+  PartidoCategoria,
+  PartidoEstado,
+  PartidoEtapa,
+  PartidoModalidad,
+  PartidoModoEstadisticas,
+  PartidoModoVisualizacion,
+  SetPartidoEstadoSet,
+  SetPartidoGanadorSet,
+} from '../../../types/modelos.generado';
 
 export interface Partido {
   _id: string;
@@ -22,18 +31,18 @@ export interface Partido {
     nombre: string;
   };
   fase?: string;
-  etapa?: 'octavos' | 'cuartos' | 'semifinal' | 'final' | 'tercer_puesto' | 'repechaje' | 'otro';
+  etapa?: PartidoEtapa;
   grupo?: string;
   division?: string;
   /** URL de YouTube (en vivo o video final) tal cual la pegó quien la cargó. */
   videoUrl?: string;
-  modalidad?: 'Foam' | 'Cloth';
-  categoria?: 'Masculino' | 'Femenino' | 'Mixto' | 'Libre';
+  modalidad?: PartidoModalidad;
+  categoria?: PartidoCategoria;
   marcadorLocal?: number;
   marcadorVisitante?: number;
   marcadorModificadoManualmente?: boolean;
-  modoEstadisticas?: 'automatico' | 'manual';
-  modoVisualizacion?: 'automatico' | 'manual' | 'mixto';
+  modoEstadisticas?: PartidoModoEstadisticas;
+  modoVisualizacion?: PartidoModoVisualizacion;
   resultado?: {
     equipoLocal: number;
     equipoVisitante: number;
@@ -54,8 +63,8 @@ export interface SetPartido {
   marcadorLocal?: number;
   marcadorVisitante?: number;
   ganador?: 'local' | 'visitante';
-  ganadorSet?: string;
-  estadoSet?: string;
+  ganadorSet?: SetPartidoGanadorSet;
+  estadoSet?: SetPartidoEstadoSet;
   duracion?: number; // minutos
   eventos?: EventoSet[];
 }

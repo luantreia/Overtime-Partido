@@ -1,4 +1,11 @@
-import type { PartidoEstado } from '../shared/types/modelos.generado';
+import type {
+  JugadorPartidoRol,
+  PartidoEstado,
+  PartidoModoEstadisticas,
+  PartidoModoVisualizacion,
+  SetPartidoEstadoSet,
+  SetPartidoGanadorSet,
+} from '../shared/types/modelos.generado';
 
 export * from './solicitudesEdicion';
 
@@ -55,7 +62,7 @@ export interface JugadorPartido {
     _id?: string;
     partidoId?: string;
     jugador: Jugador | string;
-    rol: 'jugador' | 'entrenador';
+    rol: JugadorPartidoRol;
     confirmoAsistencia?: boolean;
     notas?: string;
     equipo?: string | { _id?: string };
@@ -77,8 +84,8 @@ export interface SolicitudJugador {
 export interface SetPartido {
     _id: string;
     numeroSet: number;
-    estadoSet: string;
-    ganadorSet: string;
+    estadoSet: SetPartidoEstadoSet;
+    ganadorSet: SetPartidoGanadorSet;
     marcadorLocal?: number;
     marcadorVisitante?: number;
 }
@@ -114,8 +121,8 @@ export interface Partido {
     rival?: string;
     escenario?: string;
     imagen?: string;
-    modoEstadisticas?: any;
-    modoVisualizacion?: any;
+    modoEstadisticas?: PartidoModoEstadisticas;
+    modoVisualizacion?: PartidoModoVisualizacion;
     sets?: SetPartido[];
     [key: string]: any;
 }
