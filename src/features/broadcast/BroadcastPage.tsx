@@ -36,6 +36,16 @@ export const BroadcastPage = () => {
   const [showOverlay, setShowOverlay] = useState(true);
   const [showOverlayTransparent, setShowOverlayTransparent] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
+  // El servidor rechaza cámara/overlays si el usuario no administra el partido.
+  const [sinPermiso, setSinPermiso] = useState(false);
+  useEffect(() => {
+    const onUnauthorized = ({ motivo }: { motivo?: string } = {}) => {
+      if (motivo === 'sin_permiso') setSinPermiso(true);
+    };
+    socket.on('socket:unauthorized', onUnauthorized);
+    return () => { socket.off('socket:unauthorized', onUnauthorized); };
+  }, []);
+  useEffect(() => { setSinPermiso(false); }, [currentMatchId]);
   
   const programVideoRef = useRef<HTMLVideoElement>(null);
 
@@ -376,6 +386,11 @@ export const BroadcastPage = () => {
 
   return (
     <div className="h-screen bg-slate-900 flex flex-col overflow-hidden text-white">
+      {sinPermiso && (
+        <div role="alert" className="bg-red-700 text-white text-sm px-4 py-2 shrink-0">
+          No tenés permiso para transmitir este partido. Pedile al organizador que te sume como administrador.
+        </div>
+      )}
       {/* Header */}
       <header className="bg-slate-800 border-b border-slate-700 px-4 py-2 flex justify-between items-center shrink-0 h-12">
         <div className="flex items-center gap-3">

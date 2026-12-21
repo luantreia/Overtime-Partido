@@ -32,7 +32,8 @@ function AppContent() {
     <Routes>
       {/* Ruta Overlay: Sin Layout, pantalla completa, pública (o protegida si se desea) */}
       <Route path="/overlay" element={<OverlayPage />} />
-      <Route path="/broadcast" element={<BroadcastPage />} />
+      {/* Consola de transmisión: elige cámara al aire y gráficos. Requiere login (el servidor además exige permiso sobre el partido). */}
+      <Route path="/broadcast" element={<ProtectedRoute><BroadcastPage /></ProtectedRoute>} />
 
       {/* Rutas de Cámara: Públicas para acceso desde móviles */}
       <Route path="/camera/:matchId/:slot" element={<CameraCapturePage />} />
