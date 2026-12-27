@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AuthLayout, LoginForm } from 'overtime-kit';
 import { useAuth } from '../../../app/providers/AuthContext';
 import { useToast } from '../../../shared/components/Toast/ToastProvider';
+import { REGISTRO_URL } from '../../../shared/utils/publicUrl';
 
 /** El formulario y el marco vienen de overtime-kit; acá sólo queda qué hace esta app al entrar. */
 const LoginPage = () => {
@@ -18,9 +19,9 @@ const LoginPage = () => {
       pie={
         <p>
           ¿Todavía no tenés cuenta?{' '}
-          <Link to="/register" className="font-semibold text-brand-300 underline hover:text-brand-200">
+          <a href={REGISTRO_URL} className="font-semibold text-brand-300 underline hover:text-brand-200">
             Crear una
-          </Link>
+          </a>
         </p>
       }>
       <LoginForm
