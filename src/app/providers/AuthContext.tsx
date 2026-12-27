@@ -1,7 +1,14 @@
 import type { ReactNode } from 'react';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { login as loginRequest, getProfile } from '../../features/auth/services/authService';
 import { identificarUsuario } from '../../shared/observabilidad/sentry';
+import {
+  alVolverALaApp,
+  cerrarSesionCompartida,
+  compartirSesion,
+  reiniciarSiCambioLaCuenta,
+  sincronizarSesion,
+} from '../../shared/utils/sesionCompartida';
 
 type Usuario = { id: string; nombre: string; email: string; rol: string };
 
@@ -27,12 +34,25 @@ const getStoredRefreshToken = () => localStorage.getItem(REFRESH_TOKEN_STORAGE_K
 const setStoredToken = (token: string | null) => { if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token); else localStorage.removeItem(TOKEN_STORAGE_KEY); };
 const setStoredRefreshToken = (token: string | null) => { if (token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token); else localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY); };
 
+/**
+ * Pantallas de un partido en curso. Mientras están abiertas no se toca la sesión: que alguien la
+ * cierre o cambie de cuenta en otra app no puede sacar a la mesa ni cortar la transmisión.
+ */
+const PANTALLAS_EN_VIVO = ['/control', '/broadcast', '/overlay', '/camera'];
+const partidoEnCurso = () => PANTALLAS_EN_VIVO.some((ruta) => window.location.pathname.startsWith(ruta));
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<Usuario | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [, setRefreshToken] = useState<string | null>(() => getStoredRefreshToken());
+
+  // Al abrir se espera a saber de quién es la sesión: pudo cambiar la cuenta en otra app, y mostrar
+  // la guardada acá dejaría ver los datos de la persona anterior.
+  const [buscandoSesion, setBuscandoSesion] = useState<boolean>(true);
+  const usuarioActual = useRef<string | null>(null);
+  usuarioActual.current = user?.id ?? null;
 
   const handleProfileLoad = useCallback(async () => {
     try {
@@ -52,7 +72,36 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
-  useEffect(() => { if (token) void handleProfileLoad(); else setLoading(false); }, [handleProfileLoad, token]);
+  useEffect(() => {
+    if (buscandoSesion) return;
+    if (token) void handleProfileLoad(); else setLoading(false);
+  }, [handleProfileLoad, token, buscandoSesion]);
+
+  /** Toma la sesión abierta (o cerrada) desde otra app de Overtime. */
+  useEffect(() => {
+    const sincronizar = async () => {
+      const resultado = await sincronizarSesion<Usuario>();
+      if (reiniciarSiCambioLaCuenta(usuarioActual.current)) return;
+      // Misma cuenta: sólo se renovaron los tokens guardados. Tocar el estado recargaría la pantalla
+      // y se perdería lo que se esté cargando.
+      if (resultado.tipo === 'abierta' && resultado.sesion.user.id !== usuarioActual.current) {
+        const { sesion } = resultado;
+        setToken(sesion.accessToken);
+        setRefreshToken(sesion.refreshToken);
+        setUser(sesion.user);
+        setError(null);
+      }
+      if (resultado.tipo === 'cerrada') {
+        setUser(null);
+        setToken(null);
+        setRefreshToken(null);
+      }
+    };
+    void sincronizar().finally(() => setBuscandoSesion(false));
+    return alVolverALaApp(() => {
+      if (!partidoEnCurso()) void sincronizar();
+    });
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     try {
@@ -60,6 +109,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const { accessToken, refreshToken: rt, user } = await loginRequest({ email, password });
       setStoredToken(accessToken);
       setStoredRefreshToken(rt);
+      compartirSesion(rt);
       setToken(accessToken);
       setRefreshToken(rt ?? null);
       setUser(user);
@@ -81,6 +131,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const logout = useCallback(() => {
     setStoredToken(null);
     setStoredRefreshToken(null);
+    cerrarSesionCompartida();
     setUser(null);
     setToken(null);
     setRefreshToken(null);
@@ -98,7 +149,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     identificarUsuario(user ? { id: user.id, rol: (user as { rol?: string }).rol } : null);
   }, [user]);
 
-  const value = useMemo(() => ({ user, loading, error, isAuthenticated: Boolean(user), token, login, logout, refreshProfile }), [user, loading, error, token, login, logout, refreshProfile]);
+  const value = useMemo(() => ({ user, loading: loading || buscandoSesion, error, isAuthenticated: Boolean(user), token: buscandoSesion ? null : token, login, logout, refreshProfile }), [user, loading, buscandoSesion, error, token, login, logout, refreshProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
