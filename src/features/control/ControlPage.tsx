@@ -438,20 +438,13 @@ export const ControlPage: React.FC = () => {
       controllerActions?.pauseAll();
 
       if (matchData.isRanked) {
-        // 2. Prepare sets data for ranking
-        const mappedSets = sets.map(s => ({
-          _id: s._id,
-          winner: s.ganadorSet,
-          time: s.lastSetDuration || 0
-        }));
-
-        // 3. Call the ranked finalize endpoint (applies rating deltas)
+        // 2. Finalizar por la ruta ranked, que aplica el rating. Los sets no se mandan: ya están
+        // guardados con su ganador y su duración, y el marcador sale de ahí.
         const res: any = await authFetch(`/ranked/match/${matchId}/finalize`, {
           method: 'POST',
           body: {
             marcadorLocal: localScore,
             marcadorVisitante: visitorScore,
-            sets: mappedSets,
             creadoPor: 'mesa-de-control',
             startTime: matchData.rankedMeta?.startTime || Date.now()
           }
