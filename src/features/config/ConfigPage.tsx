@@ -8,6 +8,7 @@ import { Partido } from '../../shared/features/partido/types/partido';
 import { ModalEditarPartido } from '../../shared/features/partido/components/modals/ModalEditarPartido';
 import { ModalEditarResultado } from '../../shared/features/partido/components/modals/ModalEditarResultado';
 import { ModalAlineacionPartido } from '../../shared/features/partido/components/modals/ModalAlineacionPartido';
+import { puedeEnPartido, type PermisoPartido } from '../../shared/features/partido/permisos';
 import { EstadisticasPartidoModal } from '../../shared/components/EstadisticasPartidoModal';
 
 type EstadoFiltro = 'activos' | 'programado' | 'en_juego' | 'finalizado' | 'suspendido' | 'cancelado' | 'todos';
@@ -116,9 +117,10 @@ export const ConfigPage = () => {
       const reanudando = partidoAIniciar.estado === 'suspendido';
       addToast({ type: 'success', message: reanudando ? 'Partido reanudado' : 'Partido iniciado' });
       const matchId = partidoAIniciar._id;
+      const vaALaMesa = puedeEnPartido(partidoAIniciar, 'match.sets');
       setPartidoAIniciar(null);
       await loadData();
-      navigate(`/control?matchId=${matchId}`);
+      if (vaALaMesa) navigate(`/control?matchId=${matchId}`);
     } catch (error) {
       console.error(error);
       addToast({ type: 'error', message: partidoAIniciar?.estado === 'suspendido' ? 'No pudimos reanudar el partido' : 'No pudimos iniciar el partido' });
@@ -137,122 +139,65 @@ export const ConfigPage = () => {
     { key: 'todos', label: 'Todos' },
   ];
 
-  // Una acción principal por estado (la que el operador hace el 90% de las veces); el resto, secundarias neutras.
   const BTN_PRI = 'min-h-[36px] px-3 py-1.5 rounded bg-brand-600 text-white hover:bg-brand-700 text-xs font-semibold transition-colors';
   const BTN_SEC = 'min-h-[36px] px-3 py-1.5 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors';
 
   const renderActions = (partido: Partido) => {
-    switch (partido.estado) {
-      case 'programado':
-        return (
-          <div className="flex gap-2 justify-end flex-wrap">
-            <button
-              onClick={() => setPartidoEnEdicion(partido)}
-              className={BTN_SEC}
-            >
-              Editar
-            </button>
-            <button
-              onClick={() => setPartidoAIniciar(partido)}
-              className={BTN_PRI}
-            >
-              Iniciar partido
-            </button>
-          </div>
-        );
-      case 'en_juego':
-        return (
-          <div className="flex gap-2 justify-end flex-wrap">
-            <button
-              onClick={() => goToControl(partido._id)}
-              className={BTN_PRI}
-              title="Ir a Botonera"
-            >
-              Mesa
-            </button>
-            <button
-              onClick={() => goToBroadcast(partido._id)}
-              className={BTN_SEC}
-              title="Ir a Broadcast"
-            >
-              Broadcast
-            </button>
-            <button
-              onClick={() => openOverlay(partido._id)}
-              className={BTN_SEC}
-              title="Abrir Overlay"
-            >
-              Overlay
-            </button>
-            <button
-              onClick={() => assignToRoom(partido._id)}
-              className={BTN_SEC}
-              title={`Asignar este partido a la sala "${roomId}" (para que el overlay en OBS lo siga sin cambiar la URL)`}
-            >
-              📡 A la sala
-            </button>
-            <button
-              onClick={() => setPartidoEnPlanilla(partido)}
-              className={BTN_SEC}
-            >
-              Planilla
-            </button>
-            <button
-              onClick={() => setPartidoEnStats(partido)}
-              className={BTN_SEC}
-              title="Ver Estadísticas"
-            >
-              Stats
-            </button>
-            <button
-              onClick={() => setPartidoEnEdicion(partido)}
-              className={BTN_SEC}
-            >
-              Editar
-            </button>
-          </div>
-        );
-      case 'finalizado':
-        return (
-          <div className="flex gap-2 justify-end flex-wrap">
-            <button
-              onClick={() => setPartidoEnResultado(partido)}
-              className={BTN_SEC}
-            >
-              Editar resultado
-            </button>
-            <button
-              onClick={() => setPartidoEnStats(partido)}
-              className={BTN_PRI}
-              title="Ver Estadísticas"
-            >
-              Stats
-            </button>
-          </div>
-        );
-      case 'suspendido':
-        return (
-          <div className="flex gap-2 justify-end flex-wrap">
-            <button
-              onClick={() => setPartidoEnEdicion(partido)}
-              className={BTN_SEC}
-            >
-              Editar
-            </button>
-            <button
-              onClick={() => setPartidoAIniciar(partido)}
-              className={BTN_PRI}
-            >
-              Reanudar
-            </button>
-          </div>
-        );
-      case 'cancelado':
-        return <span className="text-xs text-muted italic">Partido cancelado</span>;
-      default:
-        return null;
+    if (partido.estado === 'cancelado') {
+      return <span className="text-xs text-muted italic">Partido cancelado</span>;
     }
+    const estado = partido.estado;
+    const enJuego = estado === 'en_juego';
+    const porEmpezar = estado === 'programado' || estado === 'suspendido';
+    const puede = (permiso: PermisoPartido) => puedeEnPartido(partido, permiso);
+
+    // En orden de importancia: la primera que le toca a la persona es la principal; el resto, secundarias.
+    const acciones: { label: string; onClick: () => void; ver: boolean; title?: string }[] = [
+      {
+        label: estado === 'suspendido' ? 'Reanudar' : 'Iniciar partido',
+        onClick: () => setPartidoAIniciar(partido),
+        ver: porEmpezar && puede('match.resultado'),
+      },
+      { label: 'Mesa', onClick: () => goToControl(partido._id), ver: enJuego && puede('match.sets'), title: 'Ir a Botonera' },
+      {
+        label: 'Broadcast',
+        onClick: () => goToBroadcast(partido._id),
+        ver: (enJuego || porEmpezar) && puede('match.broadcast'),
+        title: 'Cámaras y gráficos',
+      },
+      { label: 'Planilla', onClick: () => setPartidoEnPlanilla(partido), ver: (enJuego || porEmpezar) && puede('match.lineup') },
+      {
+        label: 'Stats',
+        onClick: () => setPartidoEnStats(partido),
+        ver: enJuego || estado === 'finalizado',
+        title: 'Ver Estadísticas',
+      },
+      { label: 'Overlay', onClick: () => openOverlay(partido._id), ver: enJuego, title: 'Abrir Overlay' },
+      {
+        label: '📡 A la sala',
+        onClick: () => assignToRoom(partido._id),
+        ver: enJuego && puede('match.broadcast'),
+        title: `Asignar este partido a la sala "${roomId}" (para que el overlay en OBS lo siga sin cambiar la URL)`,
+      },
+      { label: 'Editar resultado', onClick: () => setPartidoEnResultado(partido), ver: estado === 'finalizado' && puede('match.resultado') },
+      { label: 'Editar', onClick: () => setPartidoEnEdicion(partido), ver: (enJuego || porEmpezar) && puede('match.gestion') },
+    ];
+    const visibles = acciones.filter((a) => a.ver);
+    if (!visibles.length) {
+      return <span className="text-xs text-muted">Se habilita cuando empiece el partido</span>;
+    }
+    return (
+      <div className="flex gap-2 justify-end flex-wrap">
+        {visibles.map((a, i) => (
+          <button key={a.label} type="button" onClick={a.onClick} title={a.title} className={i === 0 ? BTN_PRI : BTN_SEC}>
+            {a.label}
+          </button>
+        ))}
+      </div>
+    );
   };
+
+  const transmiteAlguno = partidos.some((p) => puedeEnPartido(p, 'match.broadcast'));
 
   if (loading) return <div className="p-8 text-center">Cargando...</div>;
 
@@ -261,30 +206,32 @@ export const ConfigPage = () => {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
         <div>
           <h1 className="text-3xl font-bold text-slate-900">Mis Partidos</h1>
-          <p className="text-slate-500 mt-1">Gestión de encuentros y transmisiones</p>
+          <p className="text-slate-500 mt-1">Los partidos que organizás o que te asignaron, con las herramientas de tu rol</p>
         </div>
       </div>
 
-      <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row gap-3 sm:items-end">
-        <div className="flex-1">
-          <label htmlFor="configpage-campo-247" className="block text-xs font-medium text-slate-500 mb-1">
-            Sala de overlay (URL fija para OBS)
-          </label>
-          <input id="configpage-campo-247"
-            type="text"
-            value={roomId}
-            onChange={(e) => setRoomId(e.target.value)}
-            placeholder="ej: cancha-1"
-            className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-          />
+      {transmiteAlguno && (
+        <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row gap-3 sm:items-end">
+          <div className="flex-1">
+            <label htmlFor="configpage-campo-247" className="block text-xs font-medium text-slate-500 mb-1">
+              Sala de overlay (URL fija para OBS)
+            </label>
+            <input id="configpage-campo-247"
+              type="text"
+              value={roomId}
+              onChange={(e) => setRoomId(e.target.value)}
+              placeholder="ej: cancha-1"
+              className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+            />
+          </div>
+          <button
+            onClick={copyRoomOverlayUrl}
+            className="px-3 py-2 bg-purple-50 text-purple-700 border border-purple-200 rounded hover:bg-purple-100 text-sm font-medium transition-colors whitespace-nowrap"
+          >
+            📋 Copiar URL de sala
+          </button>
         </div>
-        <button
-          onClick={copyRoomOverlayUrl}
-          className="px-3 py-2 bg-purple-50 text-purple-700 border border-purple-200 rounded hover:bg-purple-100 text-sm font-medium transition-colors whitespace-nowrap"
-        >
-          📋 Copiar URL de sala
-        </button>
-      </div>
+      )}
 
       <div className="flex flex-wrap gap-2 mb-6">
         {pills.map((pill) => (
@@ -305,23 +252,33 @@ export const ConfigPage = () => {
         ))}
       </div>
 
-      <PartidoTable
-        partidos={visiblePartidos}
-        selectedIds={selectedIds}
-        onToggleSelect={(id) => {
-          const newSelected = new Set(selectedIds);
-          if (newSelected.has(id)) newSelected.delete(id);
-          else newSelected.add(id);
-          setSelectedIds(newSelected);
-        }}
-        onToggleSelectAll={() => {
-          if (selectedIds.size === visiblePartidos.length) setSelectedIds(new Set());
-          else setSelectedIds(new Set(visiblePartidos.map((p) => p._id)));
-        }}
-        onEdit={() => {}}
-        onDelete={() => {}}
-        renderActions={renderActions}
-      />
+      {partidos.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
+          <p className="font-semibold text-slate-800">Todavía no tenés partidos asignados</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+            Cuando una organización te asigne un partido como planillero, árbitro, mesa o transmisión, aparece acá con
+            tus herramientas. Si esperabas uno, pedile a quien organiza que te asigne con el email de tu cuenta.
+          </p>
+        </div>
+      ) : (
+        <PartidoTable
+          partidos={visiblePartidos}
+          selectedIds={selectedIds}
+          onToggleSelect={(id) => {
+            const newSelected = new Set(selectedIds);
+            if (newSelected.has(id)) newSelected.delete(id);
+            else newSelected.add(id);
+            setSelectedIds(newSelected);
+          }}
+          onToggleSelectAll={() => {
+            if (selectedIds.size === visiblePartidos.length) setSelectedIds(new Set());
+            else setSelectedIds(new Set(visiblePartidos.map((p) => p._id)));
+          }}
+          onEdit={() => {}}
+          onDelete={() => {}}
+          renderActions={renderActions}
+        />
+      )}
 
       <ModalEditarPartido
         partido={partidoEnEdicion}
@@ -335,6 +292,7 @@ export const ConfigPage = () => {
         isOpen={!!partidoEnResultado}
         onClose={() => setPartidoEnResultado(null)}
         onSaved={loadData}
+        puedePlanilla={puedeEnPartido(partidoEnResultado, 'match.lineup')}
       />
 
       {partidoEnPlanilla ? (

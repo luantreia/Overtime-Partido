@@ -18,6 +18,7 @@ const fetcherCaptura: Fetcher = (ruta, init) =>
 const apiCaptura = crearApiCaptura(fetcherCaptura);
 
 type SetPartido = SetPartidoDTO;
+type PermisosMesa = { sets: boolean; resultado: boolean; video: boolean };
 
 // Custom hook for debounced actions (prevents double-clicks)
 const useDebounce = (delay = 1000) => {
@@ -44,6 +45,19 @@ export const ControlPage: React.FC = () => {
   const navigate = useNavigate();
   const { addToast } = useToast();
   const matchId = searchParams.get('matchId');
+  // Con rol de mesa se llevan los sets y el reloj; cerrar o reiniciar el partido es de quien carga el resultado.
+  const [permisos, setPermisos] = useState<PermisosMesa>({ sets: true, resultado: false, video: false });
+  useEffect(() => {
+    if (!matchId) return undefined;
+    let vigente = true;
+    authFetch<{ canManageSets?: boolean; canSetResultado?: boolean; canManageVideo?: boolean }>(`/partidos/${matchId}/mis-permisos`)
+      .then((p) => {
+        if (vigente) setPermisos({ sets: p.canManageSets !== false, resultado: p.canSetResultado !== false, video: p.canManageVideo !== false });
+      })
+      // Si no se pudo consultar, los botones quedan a la vista y decide el servidor.
+      .catch(() => { if (vigente) setPermisos({ sets: true, resultado: true, video: true }); });
+    return () => { vigente = false; };
+  }, [matchId]);
 
   const [localScore, setLocalScore] = useState(0);
   const [visitorScore, setVisitorScore] = useState(0);
@@ -550,6 +564,13 @@ export const ControlPage: React.FC = () => {
       </div>
     </div>
   );
+  if (!permisos.sets) return (
+    <div className="mx-auto max-w-md p-8 text-center">
+      <p className="font-semibold text-slate-800">No tenés la mesa de este partido</p>
+      <p className="mt-1 text-sm text-slate-500">Pedile a quien organiza que te asigne como mesa, árbitro o planillero.</p>
+      <button type="button" onClick={() => navigate('/config')} className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Volver a mis partidos</button>
+    </div>
+  );
   const currentSet = sets.find(s => s.estadoSet === 'en_juego');
 
   return (
@@ -754,13 +775,17 @@ export const ControlPage: React.FC = () => {
                 <button onClick={() => pauseMatch('REVIEW')} className="[touch-action:manipulation] active:scale-95 col-span-2 bg-purple-100 text-purple-800 text-xs font-bold py-3 rounded hover:bg-purple-200">Revisión Arbitral</button>
               </div>
               <div className="pt-2 border-t border-slate-100">
-                <button
-                  onClick={finalizeMatch}
-                  disabled={isSaving}
-                  className="[touch-action:manipulation] active:scale-95 w-full bg-emerald-600 text-white font-black py-3 rounded-lg hover:bg-emerald-700 transition shadow-md uppercase tracking-widest text-sm disabled:opacity-50"
-                >
-                  {isSaving ? 'Guardando...' : '🏁 Finalizar Partido'}
-                </button>
+                {permisos.resultado ? (
+                  <button
+                    onClick={finalizeMatch}
+                    disabled={isSaving}
+                    className="[touch-action:manipulation] active:scale-95 w-full bg-emerald-600 text-white font-black py-3 rounded-lg hover:bg-emerald-700 transition shadow-md uppercase tracking-widest text-sm disabled:opacity-50"
+                  >
+                    {isSaving ? 'Guardando...' : '🏁 Finalizar Partido'}
+                  </button>
+                ) : (
+                  <p className="text-center text-xs text-slate-500">El partido lo cierra el árbitro o el planillero.</p>
+                )}
               </div>
             </div>
           </div>
@@ -818,33 +843,37 @@ export const ControlPage: React.FC = () => {
                 <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Cat</span><span className="font-semibold text-slate-700 truncate block">{matchData.categoria}</span></div>
                 <div className="bg-slate-50 p-1.5 rounded col-span-3 sm:col-span-1"><span className="text-muted block text-2xs uppercase">Estado</span><span className={`font-bold ${matchData.estado === 'en_juego' ? 'text-green-600' : 'text-slate-600'}`}>{matchData.estado?.replace('_',' ').toUpperCase()}</span></div>
               </div>
-              <div className="mt-2 pt-2 border-t border-slate-100 flex gap-2 items-center">
-                <input
-                  type="text"
-                  value={videoUrlInput}
-                  onChange={(e) => setVideoUrlInput(e.target.value)}
-                  placeholder="Link de YouTube en vivo"
-                  className="flex-1 text-xs border border-slate-200 rounded px-2 py-1.5"
-                />
-                <button
-                  onClick={guardarVideoUrl}
-                  disabled={savingVideoUrl}
-                  className="text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 px-3 py-1.5 rounded whitespace-nowrap"
-                >
-                  {savingVideoUrl ? 'Guardando...' : 'Guardar video'}
-                </button>
-              </div>
+              {permisos.video && (
+                <div className="mt-2 pt-2 border-t border-slate-100 flex gap-2 items-center">
+                  <input
+                    type="text"
+                    value={videoUrlInput}
+                    onChange={(e) => setVideoUrlInput(e.target.value)}
+                    placeholder="Link de YouTube en vivo"
+                    className="flex-1 text-xs border border-slate-200 rounded px-2 py-1.5"
+                  />
+                  <button
+                    onClick={guardarVideoUrl}
+                    disabled={savingVideoUrl}
+                    className="text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 px-3 py-1.5 rounded whitespace-nowrap"
+                  >
+                    {savingVideoUrl ? 'Guardando...' : 'Guardar video'}
+                  </button>
+                </div>
+              )}
             </details>
 
-            <details className="bg-red-50/60 border border-red-100 rounded-lg p-2 group">
-              <summary className="text-[11px] text-red-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex items-center gap-1">
-                <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
-                Zona de riesgo
-              </summary>
-              <div className="mt-2 pt-2 border-t border-red-100">
-                <button onClick={resetMatch} className="w-full text-xs text-red-600 hover:text-white hover:bg-red-600 border border-red-300 px-3 py-2.5 rounded transition-colors font-bold">⚠️ Reiniciar Partido (borra todos los sets)</button>
-              </div>
-            </details>
+            {permisos.resultado && (
+              <details className="bg-red-50/60 border border-red-100 rounded-lg p-2 group">
+                <summary className="text-[11px] text-red-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex items-center gap-1">
+                  <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
+                  Zona de riesgo
+                </summary>
+                <div className="mt-2 pt-2 border-t border-red-100">
+                  <button onClick={resetMatch} className="w-full text-xs text-red-600 hover:text-white hover:bg-red-600 border border-red-300 px-3 py-2.5 rounded transition-colors font-bold">⚠️ Reiniciar Partido (borra todos los sets)</button>
+                </div>
+              </details>
+            )}
           </div>
         </div>
         </fieldset>

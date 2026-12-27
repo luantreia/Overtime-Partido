@@ -19,9 +19,11 @@ type ModalEditarResultadoProps = {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Quien no carga la planilla (un árbitro) no ve el acceso. */
+  puedePlanilla?: boolean;
 };
 
-export const ModalEditarResultado = ({ partido, isOpen, onClose, onSaved }: ModalEditarResultadoProps) => {
+export const ModalEditarResultado = ({ partido, isOpen, onClose, onSaved, puedePlanilla = true }: ModalEditarResultadoProps) => {
   const { addToast } = useToast();
   const [marcadorLocal, setMarcadorLocal] = useState<number>(0);
   const [marcadorVisitante, setMarcadorVisitante] = useState<number>(0);
@@ -184,13 +186,15 @@ export const ModalEditarResultado = ({ partido, isOpen, onClose, onSaved }: Moda
           >
             Recalcular marcador desde sets
           </button>
-          <button
-            type="button"
-            onClick={() => setIsAlineacionOpen(true)}
-            className="px-3 py-1.5 text-xs font-medium text-purple-700 bg-purple-50 border border-purple-200 rounded hover:bg-purple-100 transition-colors"
-          >
-            Ver/editar planilla
-          </button>
+          {puedePlanilla && (
+            <button
+              type="button"
+              onClick={() => setIsAlineacionOpen(true)}
+              className="px-3 py-1.5 text-xs font-medium text-purple-700 bg-purple-50 border border-purple-200 rounded hover:bg-purple-100 transition-colors"
+            >
+              Ver/editar planilla
+            </button>
+          )}
           <button
             type="button"
             onClick={handleGuardarMarcador}

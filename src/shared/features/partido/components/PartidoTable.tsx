@@ -1,5 +1,17 @@
 import React from 'react';
 import { Partido } from '../types/partido';
+import { nombreDeRol } from '../permisos';
+
+const RolesAsignados = ({ roles }: { roles?: string[] }) =>
+  roles?.length ? (
+    <div className="mt-1 mb-2 flex flex-wrap gap-1 md:mb-0">
+      {roles.map((rol) => (
+        <span key={rol} className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">
+          {nombreDeRol(rol)}
+        </span>
+      ))}
+    </div>
+  ) : null;
 
 interface PartidoTableProps {
   partidos: Partido[];
@@ -107,6 +119,7 @@ export const PartidoTable: React.FC<PartidoTableProps> = ({
                 <span className="text-sm font-bold text-slate-800 leading-tight">{p.equipoVisitante?.nombre || 'Visita'}</span>
               </div>
             </div>
+            <RolesAsignados roles={p.misRoles} />
 
             <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
               {renderActions ? renderActions(p) : (
@@ -190,6 +203,7 @@ export const PartidoTable: React.FC<PartidoTableProps> = ({
                 </td>
                 <td className="px-6 py-4 text-slate-600">
                   {p.competencia?.nombre || 'Amistoso'}
+                  <RolesAsignados roles={p.misRoles} />
                 </td>
                 <td className="px-6 py-4 text-slate-600">
                   <div className="text-sm">{new Date(p.fecha || '').toLocaleDateString()}</div>

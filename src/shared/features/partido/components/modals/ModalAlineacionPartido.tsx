@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import ModalBase from '../../../../components/ModalBase/ModalBase';
-import { getAlineacion, guardarAlineacion, crearJugadorPartido, eliminarJugadorPartido, getPartidoDetallado } from '../../services/alineacionService';
+import { getAlineacion, cambiarRolJugadorPartido, crearJugadorPartido, eliminarJugadorPartido, getPartidoDetallado } from '../../services/alineacionService';
 import { getJugadoresEquipo } from '../../services/jugadorEquipoService';
 import type { Jugador, JugadorPartido } from '../../../../../types';
 import { useToast } from '../../../../components/Toast/ToastProvider';
@@ -168,18 +168,14 @@ export const ModalAlineacionPartido = ({
       setSaving(true);
       setError(null);
 
-      const jugadoresPayload = Object.entries(rolesPorJugador).reduce(
-        (acc, [jugadorId, rol]) => {
-          if (isRolAsignable(rol)) {
-            acc.push({ jugadorId, rol });
-          }
-          return acc;
-        },
-        [] as { jugadorId: string; rol: Exclude<RolAlineacion, 'ninguno'> }[],
-      );
-
-      const alineacionGuardada = await guardarAlineacion(partidoId, { jugadores: jugadoresPayload });
-      onSaved?.(alineacionGuardada);
+      const rolesGuardados = buildInitialRoles(alineacion);
+      for (const [jugadorId, jugadorPartidoId] of Object.entries(jugadorPartidoPorJugador)) {
+        const rol = rolesPorJugador[jugadorId];
+        if (isRolAsignable(rol) && rol !== rolesGuardados[jugadorId]) {
+          await cambiarRolJugadorPartido(jugadorPartidoId, rol);
+        }
+      }
+      onSaved?.(await getAlineacion(partidoId));
       addToast({ type: 'success', title: 'Alineación guardada', message: 'Los roles fueron actualizados' });
       onClose();
     } catch (err) {

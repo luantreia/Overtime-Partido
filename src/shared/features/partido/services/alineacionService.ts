@@ -2,13 +2,6 @@ import { authFetch } from '../../../utils/authFetch';
 import type { JugadorPartido } from '../../../../types';
 import type { PartidoDetallado } from '../types/partido';
 
-type AlineacionPayload = {
-  jugadores: Array<{
-    jugadorId: string;
-    rol: 'jugador' | 'entrenador';
-  }>;
-};
-
 export type JugadorSimple = {
   _id?: string;
   nombre?: string;
@@ -36,10 +29,10 @@ export type JugadorPartidoCreatePayload = {
 export const getAlineacion = (partidoId: string) =>
   authFetch<JugadorPartido[]>(`/jugador-partido?partido=${partidoId}`);
 
-export const guardarAlineacion = (partidoId: string, payload: AlineacionPayload) =>
-  authFetch<JugadorPartido[]>(`/jugador-partido/${partidoId}`, {
+export const cambiarRolJugadorPartido = (jugadorPartidoId: string, rol: 'jugador' | 'entrenador') =>
+  authFetch<JugadorPartido>(`/jugador-partido/${jugadorPartidoId}`, {
     method: 'PUT',
-    body: payload,
+    body: { rol },
   });
 
 export const crearJugadorPartido = (payload: JugadorPartidoCreatePayload) =>

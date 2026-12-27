@@ -49,6 +49,10 @@ export interface Partido {
   };
   creadoPor?: string;
   administradores?: string[];
+  /** Roles asignados a quien mira (planillero, arbitro, mesa, transmision, veedor). */
+  misRoles?: string[];
+  /** Permisos de quien mira; `match.*` si organiza el partido. */
+  misPermisos?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
