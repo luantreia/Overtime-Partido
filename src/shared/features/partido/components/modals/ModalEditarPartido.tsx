@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ModalBase from '../../../../components/ModalBase/ModalBase';
 import { useToast } from '../../../../components/Toast/ToastProvider';
 import { authFetch } from '../../../../utils/authFetch';
+import { esSoloDia, fechaDesdeInput, valorInputPartido } from '../../../../utils/fechaPartido';
 import type { Partido } from '../../types/partido';
 import type { PartidoEstado } from '../../../../types/modelos.generado';
 
@@ -10,14 +11,6 @@ type ModalEditarPartidoProps = {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
-};
-
-const toDatetimeLocal = (fecha?: string) => {
-  if (!fecha) return '';
-  const d = new Date(fecha);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
 export const ModalEditarPartido = ({ partido, isOpen, onClose, onSaved }: ModalEditarPartidoProps) => {
@@ -29,7 +22,7 @@ export const ModalEditarPartido = ({ partido, isOpen, onClose, onSaved }: ModalE
   useEffect(() => {
     if (isOpen && partido) {
       setEstado((partido.estado as PartidoEstado) || 'programado');
-      setFecha(toDatetimeLocal(partido.fecha));
+      setFecha(valorInputPartido(partido.fecha));
     }
   }, [isOpen, partido]);
 
@@ -39,7 +32,8 @@ export const ModalEditarPartido = ({ partido, isOpen, onClose, onSaved }: ModalE
       setSaving(true);
       await authFetch(`/partidos/${partido._id}`, {
         method: 'PUT',
-        body: { estado, fecha },
+        // Sin tocar la fecha no se manda: cambiar el estado no tiene que mover el partido.
+        body: { estado, fecha: fechaDesdeInput(fecha, partido.fecha) },
       });
       addToast({ type: 'success', message: 'Partido actualizado' });
       onSaved();
@@ -78,6 +72,9 @@ export const ModalEditarPartido = ({ partido, isOpen, onClose, onSaved }: ModalE
             value={fecha}
             onChange={(e) => setFecha(e.target.value)}
           />
+          {esSoloDia(partido?.fecha) && (
+            <p className="mt-1 text-xs text-slate-600">Todavía no tiene hora. Si dejás 00:00, se guarda sólo el día.</p>
+          )}
         </div>
 
         <div className="pt-2 flex justify-end gap-3">

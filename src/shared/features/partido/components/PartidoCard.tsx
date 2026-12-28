@@ -1,4 +1,5 @@
 import React, { ReactNode, KeyboardEvent } from 'react';
+import { diaPartido, formatFechaPartido } from '../../../utils/fechaPartido';
 import { Partido } from '../types/partido';
 
 export interface PartidoCardProps {
@@ -20,8 +21,8 @@ const badgeStyles = {
 } as const;
 
 export const PartidoCard: React.FC<PartidoCardProps> = ({ partido, variante = 'proximo', actions, onClick }) => {
-  const fechaTexto = partido.fecha 
-    ? (partido.hora ? `${partido.fecha} ${partido.hora}` : partido.fecha)
+  const fechaTexto = partido.fecha
+    ? formatFechaPartido(partido.hora ? `${diaPartido(partido.fecha)}T${partido.hora}` : partido.fecha)
     : 'Fecha por definir';
 
   const badge = badgeStyles[variante];

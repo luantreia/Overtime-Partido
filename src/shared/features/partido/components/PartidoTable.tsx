@@ -1,6 +1,9 @@
 import React from 'react';
 import { Partido } from '../types/partido';
 import { nombreDeRol } from '../permisos';
+import { fechaDePartido, horaPartido } from '../../../utils/fechaPartido';
+
+const horaDe = (p: Partido) => p.hora || horaPartido(p.fecha);
 
 const RolesAsignados = ({ roles }: { roles?: string[] }) =>
   roles?.length ? (
@@ -72,11 +75,11 @@ export const PartidoTable: React.FC<PartidoTableProps> = ({
                   {p.estado?.replace('_', ' ').toUpperCase() || 'PROGRAMADO'}
                 </span>
                 <span>•</span>
-                <span>{new Date(p.fecha || '').toLocaleDateString()}</span>
-                {p.hora && (
+                <span>{fechaDePartido(p.fecha)?.toLocaleDateString() ?? 'Sin fecha'}</span>
+                {horaDe(p) && (
                   <>
                     <span>•</span>
-                    <span>{p.hora}</span>
+                    <span>{horaDe(p)}</span>
                   </>
                 )}
               </div>
@@ -206,8 +209,8 @@ export const PartidoTable: React.FC<PartidoTableProps> = ({
                   <RolesAsignados roles={p.misRoles} />
                 </td>
                 <td className="px-6 py-4 text-slate-600">
-                  <div className="text-sm">{new Date(p.fecha || '').toLocaleDateString()}</div>
-                  {p.hora && <div className="text-xs text-slate-500">{p.hora}</div>}
+                  <div className="text-sm">{fechaDePartido(p.fecha)?.toLocaleDateString() ?? 'Sin fecha'}</div>
+                  {horaDe(p) && <div className="text-xs text-slate-500">{horaDe(p)}</div>}
                 </td>
                 <td className="px-6 py-4 text-center">
                   <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${getEstadoColor(p.estado || 'programado')}`}>
