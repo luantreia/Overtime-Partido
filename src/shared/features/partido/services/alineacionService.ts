@@ -44,5 +44,11 @@ export const crearJugadorPartido = (payload: JugadorPartidoCreatePayload) =>
 export const eliminarJugadorPartido = (jugadorPartidoId: string) =>
   authFetch<void>(`/jugador-partido/${jugadorPartidoId}`, { method: 'DELETE' });
 
+export type SugerenciaEquipo = { equipo: string; jugadores: Array<{ jugadorId: string; jugador: string }> };
+
+/** Quiénes le confirmaron a su DT. El servidor la da recién desde 12 horas antes del partido. */
+export const getSugerencia = async (partidoId: string): Promise<SugerenciaEquipo[]> =>
+  (await authFetch<{ equipos: SugerenciaEquipo[] }>(`/convocatorias/sugerencia?partido=${partidoId}`)).equipos ?? [];
+
 export const getPartidoDetallado = (partidoId: string) =>
   authFetch<PartidoDetallado>(`/partidos/${partidoId}`);

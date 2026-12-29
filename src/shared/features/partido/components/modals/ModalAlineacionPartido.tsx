@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import ModalBase from '../../../../components/ModalBase/ModalBase';
-import { getAlineacion, cambiarRolJugadorPartido, crearJugadorPartido, eliminarJugadorPartido, getPartidoDetallado } from '../../services/alineacionService';
+import { getAlineacion, cambiarRolJugadorPartido, crearJugadorPartido, eliminarJugadorPartido, getPartidoDetallado, getSugerencia, type SugerenciaEquipo } from '../../services/alineacionService';
 import { getJugadoresEquipo } from '../../services/jugadorEquipoService';
 import type { Jugador, JugadorPartido } from '../../../../../types';
 import { useToast } from '../../../../components/Toast/ToastProvider';
@@ -74,6 +74,7 @@ export const ModalAlineacionPartido = ({
   const [alineacion, setAlineacion] = useState<JugadorPartido[]>([]);
   const [rolesPorJugador, setRolesPorJugador] = useState<Record<string, RolAlineacion>>({});
   const [jugadorPartidoPorJugador, setJugadorPartidoPorJugador] = useState<Record<string, string>>({});
+  const [sugerencias, setSugerencias] = useState<SugerenciaEquipo[]>([]);
   const [nuevoJugadorLocalId, setNuevoJugadorLocalId] = useState<string>('');
   const [nuevoJugadorVisitanteId, setNuevoJugadorVisitanteId] = useState<string>('');
 
@@ -149,6 +150,38 @@ export const ModalAlineacionPartido = ({
       isActive = false;
     };
   }, [equipoId, isOpen, partidoId, addToast]);
+
+  // Aparte de la carga principal: si falla o no hay permiso, la alineación se arma a mano como siempre.
+  useEffect(() => {
+    if (!isOpen) return;
+    let isActive = true;
+    setSugerencias([]);
+    getSugerencia(partidoId).then((s) => isActive && setSugerencias(s)).catch(() => undefined);
+    return () => {
+      isActive = false;
+    };
+  }, [isOpen, partidoId]);
+
+  /** Suma a los confirmados que todavía no están; a los ya cargados no los toca. */
+  const handleUsarSugerencia = async (equipo: string, faltan: SugerenciaEquipo['jugadores']) => {
+    setSaving(true);
+    let agregados = 0;
+    try {
+      for (const { jugadorId, jugador } of faltan) {
+        const creado = await crearJugadorPartido({ partido: partidoId, jugador: jugadorId, equipo });
+        setJugadorPartidoPorJugador((prev) => ({ ...prev, [jugadorId]: creado._id }));
+        setAlineacion((prev) => [...prev, { ...creado, jugador: { _id: jugadorId, nombre: jugador }, equipo } as unknown as JugadorPartido]);
+        setRolesPorJugador((prev) => ({ ...prev, [jugadorId]: 'jugador' }));
+        agregados += 1;
+      }
+      addToast({ type: 'success', title: 'Agregados', message: `${agregados} jugadores sumados al partido` });
+    } catch (err) {
+      console.error('Error al usar la convocatoria:', err);
+      addToast({ type: 'error', title: 'Error', message: `Se agregaron ${agregados} de ${faltan.length}. Probá de nuevo con el resto.` });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleChangeRol = (jugadorId: string, rol: RolAlineacion) => {
     setRolesPorJugador((prev) => ({
@@ -313,6 +346,25 @@ export const ModalAlineacionPartido = ({
             </div>
           </div>
         </div>
+        {!loading && sugerencias.map((s) => {
+          const faltan = s.jugadores.filter((j) => !jugadorPartidoPorJugador[j.jugadorId]);
+          if (faltan.length === 0) return null;
+          return (
+            <div key={s.equipo} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-slate-800">
+              <p className="min-w-0 flex-1">
+                <strong>Confirmaron en {s.equipo === equipoLocalId ? equipoLocalNombre : equipoVisitanteNombre}:</strong> {faltan.map((j) => j.jugador).join(', ')}
+              </p>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleUsarSugerencia(s.equipo, faltan)}
+                className="min-h-[44px] rounded-lg bg-brand-600 px-4 font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                Agregar a los {faltan.length}
+              </button>
+            </div>
+          );
+        })}
         {error ? (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
