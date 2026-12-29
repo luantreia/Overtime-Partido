@@ -470,6 +470,7 @@ export const ControlPage: React.FC = () => {
     if (!matchId || !matchData) return;
     setIsSaving(true);
     try {
+      let avisoLlave: string | undefined;
       // 1. Stop all timers
       controllerActions?.pauseAll();
 
@@ -492,7 +493,7 @@ export const ControlPage: React.FC = () => {
       } else {
         // Partido no ranked: el endpoint /ranked/match/:id/finalize rechaza
         // partidos con isRanked=false, así que cerramos por la vía estándar.
-        await authFetch(`/partidos/${matchId}`, {
+        const guardado: { avisoLlave?: string } | undefined = await authFetch(`/partidos/${matchId}`, {
           method: 'PUT',
           body: {
             estado: 'finalizado',
@@ -501,10 +502,12 @@ export const ControlPage: React.FC = () => {
             marcadorModificadoManualmente: true
           }
         });
+        avisoLlave = guardado?.avisoLlave;
       }
 
       // Se sale de la mesa: el aviso tiene que sobrevivir al cambio de pantalla.
-      avisarEnApp({ type: 'success', message: 'Partido finalizado con éxito' });
+      // En una llave, un empate no deja pasar a nadie: hay que saberlo ahí mismo.
+      avisarEnApp(avisoLlave ? { type: 'warning', message: avisoLlave } : { type: 'success', message: 'Partido finalizado con éxito' });
       // Hide overlay and navigate
       hideOverlay(socket, matchId, 'ALL');
       navigate('/config');
