@@ -7,6 +7,8 @@ import { useToast } from '../../shared/components/Toast/ToastProvider';
 import OverlayScoreboard from '../overlay/OverlayScoreboard';
 import { useDriftFreeTimers } from '../../shared/hooks/useDriftFreeTimers';
 import ConfirmModal from '../../shared/components/ConfirmModal/ConfirmModal';
+import { Overlay } from 'overtime-kit';
+import { useEsCelular } from '../../shared/hooks/useEsCelular';
 import ModalBase from '../../shared/components/ModalBase/ModalBase';
 import { listSets, createSet, finishSetApi, reopenSetApi, deleteSetApi, changeWinnerApi, SetPartidoDTO } from '../../shared/features/partido/services/setService';
 import { showOverlay, hideOverlay } from '../../shared/services/overlayService';
@@ -43,7 +45,19 @@ const useDebounce = (delay = 1000) => {
 export const ControlPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { addToast } = useToast();
+  const { addToast: avisarEnApp } = useToast();
+  const esCelular = useEsCelular();
+  // Los avisos de la app salen abajo en celular: acá taparían «Iniciar set» justo después de cerrar uno.
+  // En la mesa van arriba, sobre el título, donde no hay nada que tocar.
+  const [aviso, setAviso] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const addToast = useCallback((nuevo: { type: 'success' | 'error' | 'info'; message: string }) => {
+    if (esCelular) setAviso(nuevo); else avisarEnApp(nuevo);
+  }, [esCelular, avisarEnApp]);
+  useEffect(() => {
+    if (!aviso) return;
+    const t = window.setTimeout(() => setAviso(null), aviso.type === 'error' ? 6000 : 3500);
+    return () => window.clearTimeout(t);
+  }, [aviso]);
   const matchId = searchParams.get('matchId');
   // Con rol de mesa se llevan los sets y el reloj; cerrar o reiniciar el partido es de quien carga el resultado.
   const [permisos, setPermisos] = useState<PermisosMesa>({ sets: true, resultado: false, video: false });
@@ -68,6 +82,14 @@ export const ControlPage: React.FC = () => {
   const [sets, setSets] = useState<SetPartido[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [capturaOuts, setCapturaOuts] = useState(false);
+  // En el celular, lo que no se usa en cada punto se abre en un panel.
+  const [panel, setPanel] = useState<'outs' | 'sets' | 'mas' | null>(null);
+  const botonPanel = useRef<HTMLButtonElement | null>(null);
+  // Si se queda sin contenido (se cerró el set, se borraron todos), que no reaparezca solo más tarde.
+  useEffect(() => {
+    if (panel === 'outs' && !sets.some(s => s.estadoSet === 'en_juego')) setPanel(null);
+    if (panel === 'sets' && !sets.some(s => s.estadoSet === 'finalizado')) setPanel(null);
+  }, [panel, sets]);
   const [showSetTimerOnOverlay, setShowSetTimerOnOverlay] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -481,7 +503,8 @@ export const ControlPage: React.FC = () => {
         });
       }
 
-      addToast({ type: 'success', message: 'Partido finalizado con éxito' });
+      // Se sale de la mesa: el aviso tiene que sobrevivir al cambio de pantalla.
+      avisarEnApp({ type: 'success', message: 'Partido finalizado con éxito' });
       // Hide overlay and navigate
       hideOverlay(socket, matchId, 'ALL');
       navigate('/config');
@@ -573,10 +596,258 @@ export const ControlPage: React.FC = () => {
   );
   const currentSet = sets.find(s => s.estadoSet === 'en_juego');
 
+  // Las piezas de la mesa. Cada una existe una sola vez; abajo se acomodan según el ancho.
+  const haySetsFinalizados = sets.some(s => s.estadoSet === 'finalizado');
+
+  // Timeline de sets: puntitos de color en vez de una lista expandible
+  const setsJugados = (
+    <div className="flex flex-wrap justify-center items-center gap-1 min-h-[24px]">
+      {/* El nombre del ganador va visible debajo del número (abreviado): el hover no existe en tablet. */}
+      {sets.filter(s => s.estadoSet === 'finalizado').map((s) => {
+        const nombreGanador = s.ganadorSet === 'local' ? matchData.equipoLocal?.nombre : s.ganadorSet === 'visitante' ? matchData.equipoVisitante?.nombre : undefined;
+        return (
+          <div key={s._id} className="flex flex-col items-center gap-0.5 w-8" title={nombreGanador ?? 'Empate'}>
+            <div
+              className={`w-6 h-6 rounded-full flex items-center justify-center text-2xs font-bold text-white shadow-sm ${
+                s.ganadorSet === 'local' ? 'bg-red-500' : s.ganadorSet === 'visitante' ? 'bg-blue-500' : 'bg-slate-400'
+              }`}
+            >
+              {s.numeroSet}
+            </div>
+            <span className="text-2xs font-semibold text-slate-600 leading-none truncate max-w-full">
+              {nombreGanador ? nombreGanador.slice(0, 3).toUpperCase() : 'EMP'}
+            </span>
+          </div>
+        );
+      })}
+      {sets.filter(s => s.estadoSet === 'finalizado').length === 0 && (
+        <span className="text-2xs text-muted italic">Esperando sets...</span>
+      )}
+      {currentSet && <span className="text-2xs font-bold text-green-600 animate-pulse bg-green-50 px-2 py-0.5 rounded-full ml-1">EN JUEGO</span>}
+    </div>
+  );
+
+  const edicionDeSets = (
+    <div className="mt-2 space-y-1 pr-1 border-t border-slate-100 pt-2">
+      {sets.filter(s => s.estadoSet === 'finalizado').map(s => (
+        <div key={s._id} className="p-2 bg-slate-50 rounded border border-slate-100 text-xs group">
+          <div className="flex justify-between items-center mb-1">
+            <span className="font-bold text-slate-600">Set {s.numeroSet}</span>
+            <div className="flex gap-1">
+              <button onClick={() => reopenSet(s._id)} className="text-brand-600 hover:bg-brand-100 p-4 -m-1 rounded" title="Reabrir" aria-label={`Reabrir el set ${s.numeroSet}`}><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg></button>
+              <button onClick={() => deleteSet(s._id)} className="text-red-600 hover:bg-red-100 p-4 -m-1 rounded" title="Eliminar" aria-label={`Eliminar el set ${s.numeroSet}`}><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
+            </div>
+          </div>
+          <div className="flex gap-1">
+            <button onClick={() => s.ganadorSet !== 'local' && setConfirmAction({ type: 'changeWinner', setId: s._id, winner: 'local' })} className={`min-h-11 min-w-0 truncate flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'local' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-500 border-slate-200 hover:border-red-300'}`}>{matchData.equipoLocal?.nombre}</button>
+            <button onClick={() => s.ganadorSet !== 'visitante' && setConfirmAction({ type: 'changeWinner', setId: s._id, winner: 'visitante' })} className={`min-h-11 min-w-0 truncate flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'visitante' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:border-blue-300'}`}>{matchData.equipoVisitante?.nombre}</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  // Marcador centrado por equipo, con el reloj de set en el medio
+  const marcador = (
+    <div className="flex items-center justify-center gap-2 sm:gap-5 py-3">
+      <div className="flex flex-col items-center gap-1 flex-1 min-w-0">
+        <span className="text-2xs font-black text-red-600 uppercase tracking-tight truncate max-w-full">{matchData.equipoLocal?.nombre}</span>
+        <div className="w-20 h-20 md:w-16 md:h-16 flex items-center justify-center text-4xl md:text-3xl font-black rounded-xl bg-red-50 border border-red-100 text-red-700 tabular-nums">{localScore}</div>
+      </div>
+      <div className="flex flex-col items-center gap-0.5 px-1 shrink-0">
+        <span className="text-2xs font-bold text-brand-400 uppercase tracking-wider">Set</span>
+        <span className={`font-mono text-2xl md:text-xl font-bold ${isSuddenDeathActive ? 'text-purple-600 animate-pulse' : (isSetRunning ? 'text-brand-700' : 'text-brand-300')}`}>{isSuddenDeathActive ? `+${formatTime(suddenDeathTime)}` : formatTime(setTimer)}</span>
+        <button onClick={updateSetTimeManual} className="[touch-action:manipulation] active:scale-95 text-brand-300 hover:text-brand-500 p-[15px] -my-2" title="Editar tiempo de set manualmente" aria-label="Editar el reloj del set"><svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></button>
+      </div>
+      <div className="flex flex-col items-center gap-1 flex-1 min-w-0">
+        <span className="text-2xs font-black text-blue-600 uppercase tracking-tight truncate max-w-full">{matchData.equipoVisitante?.nombre}</span>
+        <div className="w-20 h-20 md:w-16 md:h-16 flex items-center justify-center text-4xl md:text-3xl font-black rounded-xl bg-blue-50 border border-blue-100 text-blue-700 tabular-nums">{visitorScore}</div>
+      </div>
+    </div>
+  );
+
+  // Sin conexión, el marcador en pantalla es el último confirmado por el servidor, no el real:
+  // se lo marca como desactualizado para que nadie lo lea como vigente.
+  const avisoMarcador = isConnected ? null : (
+    <p role="status" className="text-center text-xs font-semibold text-red-700 -mt-1 mb-1">
+      Marcador sin confirmar: se muestra el último valor guardado
+    </p>
+  );
+
+  // Acción principal: arrancar set, elegir ganador, o iniciar el próximo
+  const accionPrincipal = currentSet ? (
+    (!isSetRunning && !isSuddenDeathActive && isMatchRunning) ? (
+      <button onClick={() => { controllerActions?.startSetIfNeeded(); }} className="[touch-action:manipulation] active:scale-95 w-full bg-brand-600 text-white py-3 rounded-lg font-bold text-base hover:bg-brand-700 shadow-md animate-pulse flex flex-col items-center gap-0.5">
+        <span>⏱️ Arrancar cronómetro del Set {currentSet.numeroSet}</span>
+        <span className="text-[11px] font-normal opacity-80 normal-case">El reloj del partido ya está corriendo por separado</span>
+      </button>
+    ) : (
+      <div className={`grid ${matchData.modalidad === 'Cloth' ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+        <button onClick={() => tocarGanadorSet(currentSet._id, 'local')} aria-pressed={setArmado === 'local'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-red-600 text-white min-w-0 min-h-16 rounded-lg font-bold py-3 hover:bg-red-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'local' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoLocal?.nombre}</span>{setArmado === 'local' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span>}</button>
+        <button onClick={() => tocarGanadorSet(currentSet._id, 'visitante')} aria-pressed={setArmado === 'visitante'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-blue-600 text-white min-w-0 min-h-16 rounded-lg font-bold py-3 hover:bg-blue-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'visitante' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoVisitante?.nombre}</span>{setArmado === 'visitante' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span>}</button>
+        {matchData.modalidad === 'Cloth' && <button onClick={() => tocarGanadorSet(currentSet._id, 'empate')} aria-pressed={setArmado === 'empate'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-slate-600 text-white min-w-0 min-h-16 rounded-lg font-bold py-3 hover:bg-slate-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'empate' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span>Empate</span>{setArmado === 'empate' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">+1 c/u</span>}</button>}
+      </div>
+    )
+  ) : (
+    <button onClick={() => startNewSet(false)} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 w-full bg-green-600 text-white rounded-lg font-bold text-lg py-4 hover:bg-green-700 shadow-sm flex items-center justify-center gap-2 ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664l-3-2z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>Iniciar Set {sets.length + 1}</span></button>
+  );
+
+  const capturaDeOuts = currentSet && matchId ? (
+    <CapturaSetOficial
+      key={currentSet._id}
+      api={apiCaptura}
+      fetcher={fetcherCaptura}
+      partidoId={matchId}
+      setPartidoId={currentSet._id}
+      origen="en_vivo"
+    />
+  ) : null;
+
+  const verSetEnOverlay = (
+    <label className="flex min-h-11 items-center gap-2 px-2 text-xs text-slate-600 cursor-pointer md:min-h-0 md:gap-1 md:px-0 md:text-2xs" title="Mostrar/Ocultar Timer de Set en Overlay">
+      <input type="checkbox" className="h-5 w-5 md:h-4 md:w-4" checked={showSetTimerOnOverlay} onChange={toggleOverlaySetTimer} />
+      <span>Ver Set en Overlay</span>
+    </label>
+  );
+
+  const muerteSubita = matchData.modalidad === 'Foam' ? (
+    <label className="flex min-h-11 items-center gap-2 px-2 text-xs text-slate-600 cursor-pointer md:min-h-0 md:gap-1 md:px-0 md:text-2xs">
+      <input type="checkbox" className="h-5 w-5 md:h-4 md:w-4" checked={suddenDeathMode} onChange={e => {
+        const enabled = e.target.checked; controllerActions?.setSuddenDeathMode(enabled); localStorage.setItem(`suddenDeathMode_${matchId}`, String(enabled));
+        if (enabled) {
+          if (isMatchRunning) {
+            if (setTimer > 0) { controllerActions?.startSetIfNeeded(); }
+            else { controllerActions?.startSuddenDeath(); }
+          }
+        } else { controllerActions?.pauseAll(); }
+      }} />
+      <span>Muerte Súbita</span>
+    </label>
+  ) : null;
+
+  const cerrarPartido = permisos.resultado ? (
+    <button
+      onClick={finalizeMatch}
+      disabled={isSaving}
+      className="[touch-action:manipulation] active:scale-95 w-full bg-emerald-600 text-white font-black py-3 rounded-lg hover:bg-emerald-700 transition shadow-md uppercase tracking-widest text-sm disabled:opacity-50"
+    >
+      {isSaving ? 'Guardando...' : '🏁 Finalizar Partido'}
+    </button>
+  ) : (
+    <p className="text-center text-xs text-slate-500">El partido lo cierra el árbitro o el planillero.</p>
+  );
+
+  const relojPartido = (
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1">
+        <button onClick={() => changePeriod(1)} aria-pressed={period === 1} aria-label="Primer tiempo" className={`[touch-action:manipulation] active:scale-95 min-h-11 min-w-11 text-xs font-bold px-3 py-1.5 rounded transition-colors ${period === 1 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>1T</button>
+        <button onClick={() => changePeriod(2)} aria-pressed={period === 2} aria-label="Segundo tiempo" className={`[touch-action:manipulation] active:scale-95 min-h-11 min-w-11 text-xs font-bold px-3 py-1.5 rounded transition-colors ${period === 2 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>2T</button>
+      </div>
+      <div className="flex flex-col items-end">
+        <span className="text-2xs font-bold text-muted uppercase tracking-wider">Reloj de Partido</span>
+        <div className="flex items-center gap-1.5">
+          <span className={`font-mono text-2xl sm:text-3xl font-bold leading-none ${isMatchRunning ? 'text-slate-800' : 'text-muted'}`}>{formatTime(matchTime)}</span>
+          <button onClick={updateMatchTimeManual} className="[touch-action:manipulation] active:scale-95 text-muted hover:text-slate-500 p-3.5 -m-2.5" title="Editar tiempo de partido manualmente" aria-label="Editar el reloj del partido"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></button>
+        </div>
+      </div>
+      <button
+        onClick={toggleMatch}
+        className={`[touch-action:manipulation] active:scale-95 flex items-center gap-2 min-h-11 px-3 sm:px-4 py-2.5 rounded-full font-bold text-sm shadow-md transition-all shrink-0 ${isMatchRunning ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-green-500 text-white hover:bg-green-600 hover:shadow-green-200'}`}
+      >
+        {isMatchRunning ? (
+          <><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg><span>Pausar<span className="sr-only sm:not-sr-only"> Partido</span></span></>
+        ) : (
+          <><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" /></svg><span>Iniciar<span className="sr-only sm:not-sr-only"> Partido</span></span></>
+        )}
+      </button>
+    </div>
+  );
+
+  // Preview de lo que se ve en el overlay/OBS: es solo para confirmar, no se toca durante el punto
+  const vistaPrevia = (
+    <details className="bg-white border border-slate-200 rounded-lg p-2 group">
+      <summary className="text-2xs text-slate-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex min-h-10 items-center gap-1 md:min-h-0">
+        <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
+        Vista previa del Overlay
+      </summary>
+      <div className="mt-2 pt-2 border-t border-slate-100">
+        <OverlayScoreboard matchData={matchData} score={{ local: localScore, visitor: visitorScore }} timers={timersState} inline />
+      </div>
+    </details>
+  );
+
+  // Datos de referencia: se chequean una vez al empezar, no hace falta que ocupen lugar fijo
+  const datosDelPartido = (
+    <details className="bg-white border border-slate-200 rounded-lg p-2 group">
+      <summary className="text-2xs text-slate-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex min-h-10 items-center gap-1 md:min-h-0">
+        <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
+        Datos del partido
+      </summary>
+      <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-3 sm:grid-cols-5 gap-2 text-xs text-center">
+        <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Competencia</span><span className="font-semibold text-slate-700 truncate block">{matchData.competencia?.nombre || '-'}</span></div>
+        <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Fase</span><span className="font-semibold text-slate-700 truncate block">{matchData.fase?.nombre || '-'}</span></div>
+        <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Modalidad</span><span className="font-semibold text-slate-700 truncate block">{matchData.modalidad}</span></div>
+        <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Cat</span><span className="font-semibold text-slate-700 truncate block">{matchData.categoria}</span></div>
+        <div className="bg-slate-50 p-1.5 rounded col-span-3 sm:col-span-1"><span className="text-muted block text-2xs uppercase">Estado</span><span className={`font-bold ${matchData.estado === 'en_juego' ? 'text-green-600' : 'text-slate-600'}`}>{matchData.estado?.replace('_',' ').toUpperCase()}</span></div>
+      </div>
+      {permisos.video && (
+        <div className="mt-2 pt-2 border-t border-slate-100 flex gap-2 items-center">
+          <input
+            type="text"
+            value={videoUrlInput}
+            onChange={(e) => setVideoUrlInput(e.target.value)}
+            placeholder="Link de YouTube en vivo"
+            className="flex-1 text-xs border border-slate-200 rounded px-2 py-1.5"
+          />
+          <button
+            onClick={guardarVideoUrl}
+            disabled={savingVideoUrl}
+            className="text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 px-3 py-1.5 rounded whitespace-nowrap"
+          >
+            {savingVideoUrl ? 'Guardando...' : 'Guardar video'}
+          </button>
+        </div>
+      )}
+    </details>
+  );
+
+  const zonaDeRiesgo = permisos.resultado ? (
+    <details className="bg-red-50/60 border border-red-100 rounded-lg p-2 group">
+      <summary className="text-[11px] text-red-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex min-h-10 items-center gap-1 md:min-h-0">
+        <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
+        Zona de riesgo
+      </summary>
+      <div className="mt-2 pt-2 border-t border-red-100">
+        <button onClick={resetMatch} className="w-full text-xs text-red-600 hover:text-white hover:bg-red-600 border border-red-300 px-3 py-2.5 rounded transition-colors font-bold">⚠️ Reiniciar Partido (borra todos los sets)</button>
+      </div>
+    </details>
+  ) : null;
+
+  const TITULO_PANEL = { outs: `Outs del set ${currentSet?.numeroSet ?? ''}`, sets: 'Sets anteriores', mas: 'Más opciones' };
+  const abrirPanel = (cual: 'outs' | 'sets' | 'mas') => (e: React.MouseEvent<HTMLButtonElement>) => {
+    botonPanel.current = e.currentTarget;
+    setPanel(cual);
+  };
+  const cerrarPanel = () => {
+    setPanel(null);
+    botonPanel.current?.focus();
+  };
+  const BOTON_PANEL = '[touch-action:manipulation] active:scale-95 min-h-11 px-1 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 disabled:opacity-40';
+
   return (
     <div className="h-dvh bg-slate-50 flex flex-col overflow-hidden">
+      {aviso && (
+        <button
+          type="button"
+          onClick={() => setAviso(null)}
+          className={`fixed left-12 right-2 top-[calc(0.125rem+env(safe-area-inset-top))] z-[100] min-h-11 rounded-lg border px-3 py-1 text-left text-sm font-semibold shadow-lg ${aviso.type === 'error' ? 'border-red-200 bg-red-50 text-red-900' : aviso.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-900'}`}
+        >
+          <span role={aviso.type === 'error' ? 'alert' : 'status'}>{aviso.message}</span>
+          <span className="sr-only"> (tocar para cerrar)</span>
+        </button>
+      )}
       <header className="bg-white border-b border-slate-200 px-2 sm:px-4 py-2 flex items-center gap-2 shrink-0 min-h-12">
-        <button onClick={() => navigate('/config')} className="text-muted hover:text-slate-600 p-2 -m-1 shrink-0" aria-label="Volver"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg></button>
+        <button onClick={() => navigate('/config')} className="text-muted hover:text-slate-600 p-3 -m-2 shrink-0" aria-label="Volver"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg></button>
         {/* En mobile, lo que identifica el partido (equipos) importa más que el título de la pantalla */}
         <div className="flex-1 min-w-0 leading-tight">
           <p className="text-sm font-bold text-slate-800 truncate">{matchData.equipoLocal?.nombre} <span className="text-muted font-normal">vs</span> {matchData.equipoVisitante?.nombre}</p>
@@ -609,116 +880,55 @@ export const ControlPage: React.FC = () => {
           </div>
         </div>
       )}
-      <main className="flex-1 p-2 overflow-y-auto overflow-x-hidden bg-slate-100">
+      <main className={`flex-1 min-h-0 p-2 overflow-y-auto overflow-x-hidden bg-slate-100 ${esCelular ? 'flex flex-col' : ''}`}>
         {/* Con el socket caído se deshabilitan todos los controles (el fieldset deshabilita los
             botones e inputs de adentro): un toque que no llega es peor que uno que no se puede hacer. */}
         <fieldset
           disabled={!isConnected}
           aria-label="Controles de la mesa"
-          className={`m-0 min-w-0 border-0 p-0 transition-opacity ${isConnected ? '' : 'opacity-50'}`}
+          className={`m-0 min-w-0 border-0 p-0 transition-opacity ${esCelular ? 'flex min-h-[27rem] flex-1 flex-col gap-2' : ''} ${isConnected ? '' : 'opacity-50'}`}
         >
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 max-w-7xl mx-auto pb-20">
-          {/* En mobile esta columna va PRIMERO (order-1): es donde se anota el resultado del set y se piden
-              timeouts, las acciones que más se usan durante el partido. En desktop vuelve a la derecha. */}
-          <div className="order-1 md:order-2 md:col-span-5 flex flex-col gap-2">
+        {esCelular ? (
+          <>
+            {/* Celular: todo lo que se usa durante el punto entra sin scroll. El marcador toma el alto que
+                sobra y lo demás queda a un toque. En pantallas muy bajas manda el alto mínimo y scrollea <main>. */}
+            <div className="shrink-0 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">{relojPartido}</div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-emerald-100 bg-white p-3 shadow-sm">
+              {setsJugados}
+              <div className="my-auto">
+                {marcador}
+                {avisoMarcador}
+              </div>
+              {muerteSubita ? <div className="flex shrink-0 justify-center">{muerteSubita}</div> : null}
+            </div>
+            <div className="shrink-0">{accionPrincipal}</div>
+            <div className="grid shrink-0 grid-cols-3 gap-2">
+              <button onClick={() => pauseMatch('TIMEOUT','local')} className="[touch-action:manipulation] active:scale-95 min-h-11 px-1 bg-orange-100 text-orange-800 text-xs font-bold rounded hover:bg-orange-200">Time Out Local</button>
+              <button onClick={() => pauseMatch('REVIEW')} className="[touch-action:manipulation] active:scale-95 min-h-11 px-1 bg-purple-100 text-purple-800 text-xs font-bold rounded hover:bg-purple-200">Revisión</button>
+              <button onClick={() => pauseMatch('TIMEOUT','visitante')} className="[touch-action:manipulation] active:scale-95 min-h-11 px-1 bg-orange-100 text-orange-800 text-xs font-bold rounded hover:bg-orange-200">Time Out Visita</button>
+            </div>
+            <div className="grid shrink-0 grid-cols-3 gap-2">
+              <button type="button" aria-haspopup="dialog" disabled={!currentSet} onClick={abrirPanel('outs')} className={BOTON_PANEL}>Marcar outs</button>
+              <button type="button" aria-haspopup="dialog" disabled={!haySetsFinalizados} onClick={abrirPanel('sets')} className={BOTON_PANEL}>Editar sets</button>
+              <button type="button" aria-haspopup="dialog" onClick={abrirPanel('mas')} className={BOTON_PANEL}>Más</button>
+            </div>
+          </>
+        ) : (
+        <div className="grid grid-cols-12 gap-2 max-w-7xl mx-auto">
+          <div className="order-2 col-span-5 flex flex-col gap-2">
             {/* "Cancha en Vivo": inspirado en el controlador de partidos ranked de Overtime-Organizaciones —
                 timeline compacta de sets + marcador centrado por equipo, en vez de una lista larga y botones sueltos. */}
             <div className="bg-white rounded-xl shadow-sm border border-emerald-100 p-3 flex flex-col overflow-hidden min-h-[300px]">
-              {/* Timeline de sets: puntitos de color en vez de una lista expandible */}
-              <div className="flex flex-wrap justify-center items-center gap-1 min-h-[24px]">
-                {/* El nombre del ganador va visible debajo del número (abreviado): el hover no existe en tablet. */}
-                {sets.filter(s => s.estadoSet === 'finalizado').map((s) => {
-                  const nombreGanador = s.ganadorSet === 'local' ? matchData.equipoLocal?.nombre : s.ganadorSet === 'visitante' ? matchData.equipoVisitante?.nombre : undefined;
-                  return (
-                    <div key={s._id} className="flex flex-col items-center gap-0.5 w-8" title={nombreGanador ?? 'Empate'}>
-                      <div
-                        className={`w-6 h-6 rounded-full flex items-center justify-center text-2xs font-bold text-white shadow-sm ${
-                          s.ganadorSet === 'local' ? 'bg-red-500' : s.ganadorSet === 'visitante' ? 'bg-blue-500' : 'bg-slate-400'
-                        }`}
-                      >
-                        {s.numeroSet}
-                      </div>
-                      <span className="text-2xs font-semibold text-slate-600 leading-none truncate max-w-full">
-                        {nombreGanador ? nombreGanador.slice(0, 3).toUpperCase() : 'EMP'}
-                      </span>
-                    </div>
-                  );
-                })}
-                {sets.filter(s => s.estadoSet === 'finalizado').length === 0 && (
-                  <span className="text-2xs text-muted italic">Esperando sets...</span>
-                )}
-                {currentSet && <span className="text-2xs font-bold text-green-600 animate-pulse bg-green-50 px-2 py-0.5 rounded-full ml-1">EN JUEGO</span>}
-              </div>
-              {sets.some(s => s.estadoSet === 'finalizado') && (
+              {setsJugados}
+              {haySetsFinalizados && (
                 <button onClick={() => setShowHistory(!showHistory)} className="text-2xs text-muted hover:text-slate-600 underline self-center mt-1">
                   {showHistory ? 'Ocultar edición de sets' : 'Editar sets anteriores'}
                 </button>
               )}
-              {showHistory && (
-                <div className="mt-2 space-y-1 pr-1 border-t border-slate-100 pt-2">
-                  {sets.filter(s => s.estadoSet === 'finalizado').map(s => (
-                    <div key={s._id} className="p-2 bg-slate-50 rounded border border-slate-100 text-xs group">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="font-bold text-slate-600">Set {s.numeroSet}</span>
-                        <div className="flex gap-1">
-                          <button onClick={() => reopenSet(s._id)} className="text-brand-600 hover:bg-brand-100 p-2 rounded" title="Reabrir"><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg></button>
-                          <button onClick={() => deleteSet(s._id)} className="text-red-600 hover:bg-red-100 p-2 rounded" title="Eliminar"><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
-                        </div>
-                      </div>
-                      <div className="flex gap-1">
-                        <button onClick={() => s.ganadorSet !== 'local' && setConfirmAction({ type: 'changeWinner', setId: s._id, winner: 'local' })} className={`flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'local' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-500 border-slate-200 hover:border-red-300'}`}>{matchData.equipoLocal?.nombre}</button>
-                        <button onClick={() => s.ganadorSet !== 'visitante' && setConfirmAction({ type: 'changeWinner', setId: s._id, winner: 'visitante' })} className={`flex-1 py-1 px-2 rounded text-center border ${s.ganadorSet === 'visitante' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:border-blue-300'}`}>{matchData.equipoVisitante?.nombre}</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Marcador centrado por equipo, con el reloj de set en el medio */}
-              <div className="flex items-center justify-center gap-2 sm:gap-5 py-3">
-                <div className="flex flex-col items-center gap-1 flex-1 min-w-0">
-                  <span className="text-2xs font-black text-red-600 uppercase tracking-tight truncate max-w-full">{matchData.equipoLocal?.nombre}</span>
-                  <div className="w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center text-2xl sm:text-3xl font-black rounded-xl bg-red-50 border border-red-100 text-red-700 tabular-nums">{localScore}</div>
-                </div>
-                <div className="flex flex-col items-center gap-0.5 px-1 shrink-0">
-                  <span className="text-2xs font-bold text-brand-400 uppercase tracking-wider">Set</span>
-                  <span className={`font-mono text-lg sm:text-xl font-bold ${isSuddenDeathActive ? 'text-purple-600 animate-pulse' : (isSetRunning ? 'text-brand-700' : 'text-brand-300')}`}>{isSuddenDeathActive ? `+${formatTime(suddenDeathTime)}` : formatTime(setTimer)}</span>
-                  <button onClick={updateSetTimeManual} className="[touch-action:manipulation] active:scale-95 text-brand-300 hover:text-brand-500 p-1 -m-1" title="Editar tiempo de set manualmente"><svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></button>
-                </div>
-                <div className="flex flex-col items-center gap-1 flex-1 min-w-0">
-                  <span className="text-2xs font-black text-blue-600 uppercase tracking-tight truncate max-w-full">{matchData.equipoVisitante?.nombre}</span>
-                  <div className="w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center text-2xl sm:text-3xl font-black rounded-xl bg-blue-50 border border-blue-100 text-blue-700 tabular-nums">{visitorScore}</div>
-                </div>
-              </div>
-
-              {/* Sin conexión, el marcador en pantalla es el último confirmado por el servidor, no el real:
-                  se lo marca como desactualizado para que nadie lo lea como vigente. */}
-              {!isConnected && (
-                <p role="status" className="text-center text-xs font-semibold text-red-700 -mt-1 mb-1">
-                  Marcador sin confirmar: se muestra el último valor guardado
-                </p>
-              )}
-
-              {/* Acción principal: arrancar set, elegir ganador, o iniciar el próximo */}
-              <div className="flex-1 flex flex-col justify-end">
-                {currentSet ? (
-                  (!isSetRunning && !isSuddenDeathActive && isMatchRunning) ? (
-                    <button onClick={() => { controllerActions?.startSetIfNeeded(); }} className="[touch-action:manipulation] active:scale-95 w-full bg-brand-600 text-white py-3 rounded-lg font-bold text-base hover:bg-brand-700 shadow-md animate-pulse flex flex-col items-center gap-0.5">
-                      <span>⏱️ Arrancar cronómetro del Set {currentSet.numeroSet}</span>
-                      <span className="text-[11px] font-normal opacity-80 normal-case">El reloj del partido ya está corriendo por separado</span>
-                    </button>
-                  ) : (
-                    <div className={`grid ${matchData.modalidad === 'Cloth' ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
-                      <button onClick={() => tocarGanadorSet(currentSet._id, 'local')} aria-pressed={setArmado === 'local'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-red-600 text-white rounded-lg font-bold py-3 hover:bg-red-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'local' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoLocal?.nombre}</span>{setArmado === 'local' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span>}</button>
-                      <button onClick={() => tocarGanadorSet(currentSet._id, 'visitante')} aria-pressed={setArmado === 'visitante'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-blue-600 text-white rounded-lg font-bold py-3 hover:bg-blue-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'visitante' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span className="truncate max-w-full px-1">{matchData.equipoVisitante?.nombre}</span>{setArmado === 'visitante' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">Gana Set +{matchData.modalidad === 'Cloth' ? '2' : '1'}</span>}</button>
-                      {matchData.modalidad === 'Cloth' && <button onClick={() => tocarGanadorSet(currentSet._id, 'empate')} aria-pressed={setArmado === 'empate'} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 bg-slate-600 text-white rounded-lg font-bold py-3 hover:bg-slate-700 transition shadow-sm flex flex-col items-center justify-center ${isSaving ? 'opacity-50 cursor-not-allowed' : ''} ${setArmado === 'empate' ? 'ring-4 ring-amber-400 ring-offset-2' : ''}`}><span>Empate</span>{setArmado === 'empate' ? <span className="text-2xs font-black">¿Seguro? Tocá de nuevo</span> : <span className="text-2xs font-normal opacity-75">+1 c/u</span>}</button>}
-                    </div>
-                  )
-                ) : (
-                  <button onClick={() => startNewSet(false)} disabled={isSaving} className={`[touch-action:manipulation] active:scale-95 w-full bg-green-600 text-white rounded-lg font-bold text-lg py-4 hover:bg-green-700 shadow-sm flex items-center justify-center gap-2 ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664l-3-2z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>Iniciar Set {sets.length + 1}</span></button>
-                )}
-              </div>
-
+              {showHistory && haySetsFinalizados && edicionDeSets}
+              {marcador}
+              {avisoMarcador}
+              <div className="flex-1 flex flex-col justify-end">{accionPrincipal}</div>
               {currentSet && (
                 <div className="mt-3 border-t border-slate-100 pt-2">
                   <button
@@ -729,155 +939,59 @@ export const ControlPage: React.FC = () => {
                   >
                     {capturaOuts ? 'Ocultar outs del set' : `Marcar outs del set ${currentSet.numeroSet} (vivos en vivo)`}
                   </button>
-                  {capturaOuts && matchId && (
-                    <div className="mt-2">
-                      <CapturaSetOficial
-                        key={currentSet._id}
-                        api={apiCaptura}
-                        fetcher={fetcherCaptura}
-                        partidoId={matchId}
-                        setPartidoId={currentSet._id}
-                        origen="en_vivo"
-                      />
-                    </div>
-                  )}
+                  {capturaOuts && <div className="mt-2">{capturaDeOuts}</div>}
                 </div>
               )}
-
               {/* Toggles secundarios, discretos al pie de la tarjeta */}
               <div className="flex items-center justify-center gap-4 mt-3 pt-2 border-t border-slate-100">
-                <label className="flex items-center gap-1 text-2xs text-slate-500 cursor-pointer" title="Mostrar/Ocultar Timer de Set en Overlay">
-                  <input type="checkbox" checked={showSetTimerOnOverlay} onChange={toggleOverlaySetTimer} />
-                  <span>Ver Set en Overlay</span>
-                </label>
-                {matchData.modalidad === 'Foam' && (
-                  <label className="flex items-center gap-1 text-2xs text-slate-500 cursor-pointer">
-                    <input type="checkbox" checked={suddenDeathMode} onChange={e => {
-                      const enabled = e.target.checked; controllerActions?.setSuddenDeathMode(enabled); localStorage.setItem(`suddenDeathMode_${matchId}`, String(enabled));
-                      if (enabled) {
-                        if (isMatchRunning) {
-                          if (setTimer > 0) { controllerActions?.startSetIfNeeded(); }
-                          else { controllerActions?.startSuddenDeath(); }
-                        }
-                      } else { controllerActions?.pauseAll(); }
-                    }} />
-                    <span>Muerte Súbita</span>
-                  </label>
-                )}
+                {verSetEnOverlay}
+                {muerteSubita}
               </div>
             </div>
 
             {/* Timeouts y Revisión: se piden en cualquier momento del punto, por eso van pegados a Cancha en Vivo */}
             <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-2 flex flex-col gap-2">
               <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => pauseMatch('TIMEOUT','local')} className="[touch-action:manipulation] active:scale-95 bg-orange-100 text-orange-800 text-xs font-bold py-3 rounded hover:bg-orange-200">Time Out Local</button>
-                <button onClick={() => pauseMatch('TIMEOUT','visitante')} className="[touch-action:manipulation] active:scale-95 bg-orange-100 text-orange-800 text-xs font-bold py-3 rounded hover:bg-orange-200">Time Out Visita</button>
-                <button onClick={() => pauseMatch('REVIEW')} className="[touch-action:manipulation] active:scale-95 col-span-2 bg-purple-100 text-purple-800 text-xs font-bold py-3 rounded hover:bg-purple-200">Revisión Arbitral</button>
+                <button onClick={() => pauseMatch('TIMEOUT','local')} className="[touch-action:manipulation] active:scale-95 min-h-11 px-1 bg-orange-100 text-orange-800 text-xs font-bold rounded hover:bg-orange-200">Time Out Local</button>
+                <button onClick={() => pauseMatch('TIMEOUT','visitante')} className="[touch-action:manipulation] active:scale-95 min-h-11 px-1 bg-orange-100 text-orange-800 text-xs font-bold rounded hover:bg-orange-200">Time Out Visita</button>
+                <button onClick={() => pauseMatch('REVIEW')} className="col-span-2 [touch-action:manipulation] active:scale-95 min-h-11 px-1 bg-purple-100 text-purple-800 text-xs font-bold rounded hover:bg-purple-200">Revisión Arbitral</button>
               </div>
-              <div className="pt-2 border-t border-slate-100">
-                {permisos.resultado ? (
-                  <button
-                    onClick={finalizeMatch}
-                    disabled={isSaving}
-                    className="[touch-action:manipulation] active:scale-95 w-full bg-emerald-600 text-white font-black py-3 rounded-lg hover:bg-emerald-700 transition shadow-md uppercase tracking-widest text-sm disabled:opacity-50"
-                  >
-                    {isSaving ? 'Guardando...' : '🏁 Finalizar Partido'}
-                  </button>
-                ) : (
-                  <p className="text-center text-xs text-slate-500">El partido lo cierra el árbitro o el planillero.</p>
-                )}
-              </div>
+              <div className="pt-2 border-t border-slate-100">{cerrarPartido}</div>
             </div>
           </div>
 
-          {/* En mobile esta columna va SEGUNDO (order-2): control del reloj de partido general y datos
-              de referencia que se consultan una sola vez, no durante cada punto. En desktop vuelve a la izquierda. */}
-          <div className="order-2 md:order-1 md:col-span-7 flex flex-col gap-2">
-            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-3 sticky top-0 z-20">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1">
-                  <button onClick={() => changePeriod(1)} className={`[touch-action:manipulation] active:scale-95 text-xs font-bold px-3 py-1.5 rounded transition-colors ${period === 1 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>1T</button>
-                  <button onClick={() => changePeriod(2)} className={`[touch-action:manipulation] active:scale-95 text-xs font-bold px-3 py-1.5 rounded transition-colors ${period === 2 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>2T</button>
-                </div>
-                <div className="flex flex-col items-end">
-                  <span className="text-2xs font-bold text-muted uppercase tracking-wider">Reloj de Partido</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className={`font-mono text-2xl sm:text-3xl font-bold leading-none ${isMatchRunning ? 'text-slate-800' : 'text-muted'}`}>{formatTime(matchTime)}</span>
-                    <button onClick={updateMatchTimeManual} className="[touch-action:manipulation] active:scale-95 text-muted hover:text-slate-500 p-2 -m-1" title="Editar tiempo de partido manualmente"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></button>
-                  </div>
-                </div>
-                <button
-                  onClick={toggleMatch}
-                  className={`[touch-action:manipulation] active:scale-95 flex items-center gap-2 px-4 py-2.5 rounded-full font-bold text-sm shadow-md transition-all shrink-0 ${isMatchRunning ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-green-500 text-white hover:bg-green-600 hover:shadow-green-200'}`}
-                >
-                  {isMatchRunning ? (
-                    <><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg><span className="hidden sm:inline">Pausar Partido</span></>
-                  ) : (
-                    <><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" /></svg><span className="hidden sm:inline">Iniciar Partido</span></>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Preview de lo que se ve en el overlay/OBS: es solo para confirmar, no se toca durante el punto */}
-            <details className="bg-white border border-slate-200 rounded-lg p-2 group">
-              <summary className="text-2xs text-slate-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex items-center gap-1">
-                <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
-                Vista previa del Overlay
-              </summary>
-              <div className="mt-2 pt-2 border-t border-slate-100">
-                <OverlayScoreboard matchData={matchData} score={{ local: localScore, visitor: visitorScore }} timers={timersState} inline />
-              </div>
-            </details>
-
-            {/* Datos de referencia: se chequean una vez al empezar, no hace falta que ocupen lugar fijo */}
-            <details className="bg-white border border-slate-200 rounded-lg p-2 group">
-              <summary className="text-2xs text-slate-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex items-center gap-1">
-                <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
-                Datos del partido
-              </summary>
-              <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-3 sm:grid-cols-5 gap-2 text-xs text-center">
-                <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Competencia</span><span className="font-semibold text-slate-700 truncate block">{matchData.competencia?.nombre || '-'}</span></div>
-                <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Fase</span><span className="font-semibold text-slate-700 truncate block">{matchData.fase?.nombre || '-'}</span></div>
-                <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Modalidad</span><span className="font-semibold text-slate-700 truncate block">{matchData.modalidad}</span></div>
-                <div className="bg-slate-50 p-1.5 rounded"><span className="text-muted block text-2xs uppercase">Cat</span><span className="font-semibold text-slate-700 truncate block">{matchData.categoria}</span></div>
-                <div className="bg-slate-50 p-1.5 rounded col-span-3 sm:col-span-1"><span className="text-muted block text-2xs uppercase">Estado</span><span className={`font-bold ${matchData.estado === 'en_juego' ? 'text-green-600' : 'text-slate-600'}`}>{matchData.estado?.replace('_',' ').toUpperCase()}</span></div>
-              </div>
-              {permisos.video && (
-                <div className="mt-2 pt-2 border-t border-slate-100 flex gap-2 items-center">
-                  <input
-                    type="text"
-                    value={videoUrlInput}
-                    onChange={(e) => setVideoUrlInput(e.target.value)}
-                    placeholder="Link de YouTube en vivo"
-                    className="flex-1 text-xs border border-slate-200 rounded px-2 py-1.5"
-                  />
-                  <button
-                    onClick={guardarVideoUrl}
-                    disabled={savingVideoUrl}
-                    className="text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 px-3 py-1.5 rounded whitespace-nowrap"
-                  >
-                    {savingVideoUrl ? 'Guardando...' : 'Guardar video'}
-                  </button>
-                </div>
-              )}
-            </details>
-
-            {permisos.resultado && (
-              <details className="bg-red-50/60 border border-red-100 rounded-lg p-2 group">
-                <summary className="text-[11px] text-red-500 font-bold uppercase tracking-wide cursor-pointer select-none list-none flex items-center gap-1">
-                  <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
-                  Zona de riesgo
-                </summary>
-                <div className="mt-2 pt-2 border-t border-red-100">
-                  <button onClick={resetMatch} className="w-full text-xs text-red-600 hover:text-white hover:bg-red-600 border border-red-300 px-3 py-2.5 rounded transition-colors font-bold">⚠️ Reiniciar Partido (borra todos los sets)</button>
-                </div>
-              </details>
-            )}
+          <div className="order-1 col-span-7 flex flex-col gap-2">
+            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-3 sticky top-0 z-20">{relojPartido}</div>
+            {vistaPrevia}
+            {datosDelPartido}
+            {zonaDeRiesgo}
           </div>
         </div>
+        )}
         </fieldset>
       </main>
+
+      <Overlay
+        isOpen={esCelular && panel !== null}
+        onClose={cerrarPanel}
+        presentacion="hoja"
+        title={panel ? TITULO_PANEL[panel] : ''}
+      >
+        {/* El panel se dibuja fuera del <fieldset> de la mesa: sin conexión se deshabilita acá también. */}
+        <fieldset disabled={!isConnected} aria-label="Controles del panel" className={`m-0 min-w-0 space-y-3 border-0 p-0 ${isConnected ? '' : 'opacity-50'}`}>
+          {panel === 'outs' ? capturaDeOuts : null}
+          {panel === 'sets' ? edicionDeSets : null}
+          {panel === 'mas' ? (
+            <>
+              {cerrarPartido}
+              <div className="flex min-h-11 items-center">{verSetEnOverlay}</div>
+              {vistaPrevia}
+              {datosDelPartido}
+              {zonaDeRiesgo}
+            </>
+          ) : null}
+        </fieldset>
+      </Overlay>
 
       <ConfirmModal
         isOpen={!!confirmAction}

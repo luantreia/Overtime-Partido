@@ -42,6 +42,9 @@ function AppContent() {
       {/* Consola de transmisión: elige cámara al aire y gráficos. Requiere login (el servidor además exige permiso sobre el partido). */}
       <Route path="/broadcast" element={<ProtectedRoute><BroadcastPage /></ProtectedRoute>} />
 
+      {/* Mesa de control: ocupa la pantalla entera, sin la barra de la app. Se sale con «Volver». */}
+      <Route path="/control" element={<ProtectedRoute><ControlPage /></ProtectedRoute>} />
+
       {/* Rutas de Cámara: Públicas para acceso desde móviles */}
       <Route path="/camera/:matchId/:slot" element={<CameraCapturePage />} />
 
@@ -71,7 +74,6 @@ function AppContent() {
               <Routes>
                 <Route path="/" element={<Navigate to="/config" replace />} />
                 <Route path="/config" element={<ConfigPage />} />
-                <Route path="/control" element={<ControlPage />} />
                 <Route path="/stats" element={<Navigate to="/config" replace />} />
               </Routes>
             </div>
