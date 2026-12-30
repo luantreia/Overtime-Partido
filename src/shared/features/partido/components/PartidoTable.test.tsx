@@ -9,6 +9,6 @@ it('muestra el día correcto, y la hora sólo si está cargada', () => {
     { _id: 'b', estado: 'programado', fecha: new Date('2026-11-25T20:30').toISOString() },
   ];
   render(<PartidoTable partidos={partidos} selectedIds={new Set()} onToggleSelect={() => {}} onToggleSelectAll={() => {}} />);
-  expect(screen.getAllByText(new Date(2026, 10, 22).toLocaleDateString()).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(new Date(2026, 10, 22).toLocaleDateString('es-AR')).length).toBeGreaterThan(0);
   expect(new Set(screen.getAllByText(/^\d\d:\d\d$/).map((n) => n.textContent))).toEqual(new Set(['20:30']));
 });

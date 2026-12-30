@@ -75,7 +75,7 @@ export const PartidoTable: React.FC<PartidoTableProps> = ({
                   {p.estado?.replace('_', ' ').toUpperCase() || 'PROGRAMADO'}
                 </span>
                 <span>•</span>
-                <span>{fechaDePartido(p.fecha)?.toLocaleDateString() ?? 'Sin fecha'}</span>
+                <span>{fechaDePartido(p.fecha)?.toLocaleDateString('es-AR') ?? 'Sin fecha'}</span>
                 {horaDe(p) && (
                   <>
                     <span>•</span>
@@ -209,7 +209,7 @@ export const PartidoTable: React.FC<PartidoTableProps> = ({
                   <RolesAsignados roles={p.misRoles} />
                 </td>
                 <td className="px-6 py-4 text-slate-600">
-                  <div className="text-sm">{fechaDePartido(p.fecha)?.toLocaleDateString() ?? 'Sin fecha'}</div>
+                  <div className="text-sm">{fechaDePartido(p.fecha)?.toLocaleDateString('es-AR') ?? 'Sin fecha'}</div>
                   {horaDe(p) && <div className="text-xs text-slate-500">{horaDe(p)}</div>}
                 </td>
                 <td className="px-6 py-4 text-center">
