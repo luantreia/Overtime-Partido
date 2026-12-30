@@ -13,7 +13,10 @@ export type PermisoPartido =
 
 const NOMBRE_ROL: Record<string, string> = {
   planillero: 'Planillero',
-  arbitro: 'Árbitro',
+  arbitro: 'Árbitro principal',
+  arbitro_segundo: 'Segundo árbitro',
+  arbitro_linea: 'Juez de línea',
+  cronometrista: 'Cronometrista',
   mesa: 'Mesa',
   transmision: 'Transmisión',
   veedor: 'Veedor',
