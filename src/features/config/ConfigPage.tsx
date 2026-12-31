@@ -15,6 +15,13 @@ type EstadoFiltro = 'activos' | 'programado' | 'en_juego' | 'finalizado' | 'susp
 
 const ESTADOS_ACTIVOS: Array<Partido['estado']> = ['programado', 'en_juego'];
 
+/** Primero lo que se está jugando, después lo que viene (lo más próximo arriba) y al final lo terminado. */
+export const enOrden = (partidos: Partido[]): Partido[] => {
+  const tramo = (p: Partido) => (p.estado === 'en_juego' ? 0 : ESTADOS_ACTIVOS.includes(p.estado) ? 1 : 2);
+  const momento = (p: Partido) => new Date(p.fecha ?? 0).getTime() || 0;
+  return [...partidos].sort((a, b) => tramo(a) - tramo(b) || (tramo(a) === 2 ? momento(b) - momento(a) : momento(a) - momento(b)));
+};
+
 export const ConfigPage = () => {
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -39,7 +46,7 @@ export const ConfigPage = () => {
     try {
       setLoading(true);
       const partidosData = await authFetch<Partido[]>('/partidos/admin');
-      setPartidos(Array.isArray(partidosData) ? partidosData : []);
+      setPartidos(Array.isArray(partidosData) ? enOrden(partidosData) : []);
     } catch (error) {
       console.error(error);
       addToast({ type: 'error', message: 'Error al cargar datos' });

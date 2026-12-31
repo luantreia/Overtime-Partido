@@ -357,7 +357,7 @@ export const ControlPage: React.FC = () => {
         body: { marcadorLocal: newScoreLocal, marcadorVisitante: newScoreVisitor } 
       }).catch(e => console.error('Error guardando marcador', e));
 
-      addToast({ type: 'success', message: `Set finalizado: ${winner}` });
+      addToast({ type: 'success', message: winner === 'empate' ? 'Set empatado' : subtitle });
       
       // 4. Reload sets to ensure sync
       await loadSets();
