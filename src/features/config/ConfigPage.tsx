@@ -261,10 +261,10 @@ export const ConfigPage = () => {
 
       {partidos.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-          <p className="font-semibold text-slate-800">Todavía no tenés partidos asignados</p>
+          <p className="font-semibold text-slate-800">No tenés partidos pendientes</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
             Cuando una organización te asigne un partido como planillero, árbitro, mesa o transmisión, aparece acá con
-            tus herramientas. Si esperabas uno, pedile a quien organiza que te asigne con el email de tu cuenta.
+            tus herramientas. Al terminar, sale de esta lista. Si esperabas uno, pedile a quien organiza que te asigne con el email de tu cuenta.
           </p>
         </div>
       ) : (

@@ -16,6 +16,12 @@ const ver = async (partido: Record<string, unknown>) => {
   return within(tabla).getAllByRole('button').map((b) => b.textContent);
 };
 
+it('sin partidos: no da a entender que nunca tuvo', async () => {
+  pedir.mockResolvedValue([]);
+  render(<ToastProvider><MemoryRouter><ConfigPage /></MemoryRouter></ToastProvider>);
+  expect(await screen.findByText('No tenés partidos pendientes')).toBeTruthy();
+});
+
 describe('herramientas según el rol en el partido', () => {
   it('mesa: sólo la mesa', async () => {
     const botones = await ver({ misRoles: ['mesa'], misPermisos: ['match.sets', 'match.stats', 'match.view_private'] });
