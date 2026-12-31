@@ -243,7 +243,10 @@ export const ModalAlineacionPartido = ({
       if (!jugadorId || !targetEquipoId) return;
       const creado = await crearJugadorPartido({ partido: partidoId, jugador: jugadorId, equipo: targetEquipoId });
       setJugadorPartidoPorJugador((prev) => ({ ...prev, [creado.jugador as unknown as string]: creado._id }));
-      setAlineacion((prev) => [...prev, (creado as unknown as JugadorPartido)]);
+      // El servidor devuelve sólo el id: sin el nombre, la lista decía «Jugador» hasta reabrirla.
+      const nombre = (equipo === 'local' ? jugadoresLocal : jugadoresVisitante).find((j) => j.id === jugadorId)?.nombre;
+      setAlineacion((prev) => [...prev, { ...creado, jugador: { _id: jugadorId, nombre } } as unknown as JugadorPartido]);
+      setRolesPorJugador((prev) => ({ ...prev, [jugadorId]: 'jugador' }));
       // asegurar que aparezca en la lista si no estaba
       if (equipo === 'local') {
         if (!jugadoresLocal.some((j) => j.id === (creado.jugador as unknown as string))) {

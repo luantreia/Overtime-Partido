@@ -170,7 +170,7 @@ export const ControlPage: React.FC = () => {
   }, [matchId, controllerActions]);
 
   const loadSets = useCallback(async (restore = false) => {
-    if (!matchId) return;
+    if (!matchId) return undefined;
     setIsLoading(true);
     try {
       const data = await listSets(matchId);
@@ -211,8 +211,10 @@ export const ControlPage: React.FC = () => {
         }
         // Partidos normales: el reloj del set también lo restaura el servidor (ver loadMatchData).
       }
+      return { local: localPts, visitante: visitPts };
     } catch (err) {
       console.error(err);
+      return undefined;
     } finally {
       setIsLoading(false);
     }
@@ -370,6 +372,24 @@ export const ControlPage: React.FC = () => {
     }
   };
   const finishSet = debounce(finishSetInternal, 'finishSet');
+
+  // Desde el panel de outs también se puede dar el ganador, y eso cierra el set en el servidor. Sin
+  // traerlo, la mesa lo seguía mostrando abierto y «Finalizar partido» guardaba el marcador viejo.
+  const alCambiarOuts = async (setId: string) => {
+    if (!matchId) return;
+    try {
+      const guardado = (await listSets(matchId)).find((s) => s._id === setId);
+      if (guardado?.estadoSet !== 'finalizado') return;
+      const marcador = await loadSets();
+      if (!marcador) return;
+      socket.emit('score:update', { matchId, localScore: marcador.local, visitorScore: marcador.visitante });
+      await authFetch(`/partidos/${matchId}`, { method: 'PUT', body: { marcadorLocal: marcador.local, marcadorVisitante: marcador.visitante } });
+      addToast({ type: 'success', message: 'Set cerrado con el ganador de las marcas' });
+    } catch (err) {
+      console.error('Error al actualizar el marcador desde los outs:', err);
+      addToast({ type: 'error', message: 'No se pudo actualizar el marcador' });
+    }
+  };
   const tocarGanadorSet = (setId: string, winner: 'local' | 'visitante' | 'empate') => {
     clearTimeout(setArmadoTimer.current);
     if (setArmado === winner) {
@@ -703,6 +723,7 @@ export const ControlPage: React.FC = () => {
       partidoId={matchId}
       setPartidoId={currentSet._id}
       origen="en_vivo"
+      onCambio={() => void alCambiarOuts(currentSet._id)}
     />
   ) : null;
 
